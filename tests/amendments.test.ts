@@ -133,3 +133,8 @@ test("two changes to one section on the same day are UNSURE", () => {
   expect(result.dropped).toEqual([]);
   expect([...result.tainted.keys()].sort()).toEqual(["amend1", "amend2", "msa"]);
 });
+
+test("one amendment section repeating its own change is not a clash", () => {
+  const result = clausesInForce(all, [{ docId: "amend1", operations: [replace, { ...replace }] }], "2026-12-31");
+  expect(result.tainted.size).toBe(0);
+});

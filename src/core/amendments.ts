@@ -84,7 +84,7 @@ export function clausesInForce(all: Clause[], amendments: Amendment[], asOf: str
   for (const a of active) {
     const clash = active.find(
       (b) =>
-        b !== a &&
+        !(b.docId === a.docId && sectionId(b.op.section) === sectionId(a.op.section)) &&
         a.op.kind !== "add" &&
         b.op.kind !== "add" &&
         b.op.effectiveDate === a.op.effectiveDate &&
