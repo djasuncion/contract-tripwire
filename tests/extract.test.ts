@@ -356,21 +356,21 @@ describe("numbering check after layout", () => {
     ]);
   });
   test("a vetoed number that is already used elsewhere stays text", () => {
-    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most."), line("1.2 Written.", true), line("2 Fees", true)]);
+    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 Give not less than", true), line("2 subcontractors at most."), line("1.2 Written.", true), line("2 Fees", true)]);
     expect(blocks.map((b) => [b.section, b.text])).toEqual([
       ["1", "Notice"],
-      ["1.1", "give not less than\n2 subcontractors at most."],
+      ["1.1", "Give not less than\n2 subcontractors at most."],
       ["1.2", "Written."],
       ["2", "Fees"],
     ]);
   });
   test("a vetoed number that would break the sequence after it stays text", () => {
-    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most."), line("1.2 Written.", true)]);
+    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 Give not less than", true), line("2 subcontractors at most."), line("1.2 Written.", true)]);
     expect(blocks.map((b) => b.section)).toEqual(["1", "1.1", "1.2"]);
-    expect(blocks[1]?.text).toBe("give not less than\n2 subcontractors at most.");
+    expect(blocks[1]?.text).toBe("Give not less than\n2 subcontractors at most.");
   });
   test("a vetoed lower-case line after the last clause stays text", () => {
-    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most.")]);
+    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 Give not less than", true), line("2 subcontractors at most.")]);
     expect(blocks.map((b) => b.section)).toEqual(["1", "1.1"]);
   });
   test("a vetoed clause-like line after the last clause fails clearly", () => {
@@ -428,5 +428,67 @@ describe("text is never lost", () => {
     const { blocks, clauses } = await roundTrip(doc, { footer: "none" });
     expect(new Set(blocks.map((b) => b.page)).size).toBeGreaterThan(3);
     expectSource(doc, clauses);
+  });
+});
+
+describe("no silent loss in narrow margins or broken numbering", () => {
+  async function rawPdf(name: string, pages: [number, string][][]) {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.TimesRoman);
+    for (const lines of pages) {
+      const page = pdf.addPage([612, 792]);
+      for (const [y, text] of lines) page.drawText(text, { x: 36, y, size: 11, font });
+    }
+    const path = join(dir, `${name}.pdf`);
+    writeFileSync(path, await pdf.save());
+    return path;
+  }
+  test("a repeated body line in a narrow top margin fails instead of vanishing", async () => {
+    const path = await rawPdf("narrow-top", [
+      [[747, "1 Design needs the"], [733, "prior written consent of the Client."], [719, "Design fees are monthly."]],
+      [[747, "prior written consent of the Client."], [733, "Design fees are fixed."]],
+      [[747, "prior written consent of the Client."], [733, "2 Build fees are fixed."]],
+    ]);
+    await expect(extractFile(path)).rejects.toThrow(/prior written consent of the Client\.".*runs on from the text/);
+  });
+  test("a number in a narrow bottom margin fails instead of vanishing", async () => {
+    const path = await rawPdf("narrow-bottom", [[[700, "1 Liability"], [62, "1.1 The liability cap in pounds is"], [48, "5000"]]]);
+    await expect(extractFile(path)).rejects.toThrow(/"5000" sits in the page margin/);
+  });
+  test("a page number set apart in the margin is still dropped", async () => {
+    const path = await rawPdf("apart", [[[700, "1 Liability"], [686, "1.1 The cap is fixed."], [36, "1"]]]);
+    expect(toClauses(await extractFile(path)).map((c) => c.text)).toEqual(["Liability", "The cap is fixed."]);
+  });
+
+  async function docxLines(name: string, texts: string[]) {
+    const path = join(dir, `${name}.docx`);
+    const children = texts.map((t) => new Paragraph({ children: t.split("\n").map((part, i) => new TextRun({ text: part, ...(i > 0 ? { break: 1 } : {}) })) }));
+    writeFileSync(path, new Uint8Array(await Packer.toBuffer(new Document({ sections: [{ children }] }))));
+    return path;
+  }
+  test.each([
+    ["jump", ["1 Scope", "The scope is set.", "2 Fees", "Fees are fixed.", "5 Subcontracting", "The Agency shall not subcontract."], /starts with 5/],
+    ["skipped subsections", ["1 Scope", "1.1 The scope is set.", "1.4 The Agency shall not subcontract."], /starts with 1.4/],
+    ["x.0 numbering", ["1.0 Scope", "1.1 The scope is set.", "1.2 It is fixed.", "2.0 Subcontracting", "2.1 None.", "3.0 Fees"], /starts with 2.0|starts with 1.0/],
+    [
+      "currency after a long break",
+      [`1 Liability\n1.1 The Agency is liable for direct loss caused by its staff, its agents and its\n1.2 $25,000 is the liability cap.`],
+      /1.2/,
+    ],
+  ])("%s fails clearly instead of misfiling", async (name, texts, error) => {
+    await expect(extractFile(await docxLines(`numbering-${name.replace(/\W+/g, "-")}`, texts))).rejects.toThrow(error);
+  });
+  test("a wide one-off line on a short page cannot hide the next clause", async () => {
+    const path = await rawPdf("wide-line", [
+      [
+        [740, `Notice ${"Terms ".repeat(16)}`.trim()],
+        [700, "1 Notice"],
+        [686, "1.1 The Agency may name not more than two"],
+        [672, "subcontractors at most may be engaged."],
+        [658, "1.2 Fees are fixed."],
+      ],
+    ]);
+    const clauses = toClauses(await extractFile(path)).map((c) => c.section);
+    expect(clauses).toEqual(["0", "1", "1.1", "1.2"]);
   });
 });

@@ -70,7 +70,7 @@ export async function writePdf(doc: DocSource, options: Partial<PdfLayout> = {})
   }
 
   pages.forEach((p, i) => {
-    (doc.header ?? "").split("\n").filter(Boolean).forEach((line, k) => p.drawText(line, { x: PAGE.margin, y: PAGE.height - 40 - k * 11, size: 9, font: regular }));
+    (doc.header ?? "").split("\n").filter(Boolean).forEach((line, k) => p.drawText(line, { x: PAGE.margin, y: PAGE.height - 34 - k * 10, size: 9, font: regular }));
     const footers = { "page-of": `Page ${i + 1} of ${pages.length}`, dash: `- ${i + 1} -`, number: `${i + 1}`, text: `Harrow MSA | ${i + 1}`, none: "" };
     const footer = footers[layout.footer];
     if (footer) p.drawText(footer, { x: PAGE.width / 2 - 24, y: 36, size: 9, font: regular });

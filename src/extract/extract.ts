@@ -24,7 +24,8 @@ export const MARGIN_BAND = 60;
  * Page furniture, judged before any clause logic, and removed only with proof of position: a line
  * whose baseline sits in the outer margin band and that is either a page number or the same text
  * at the same height on two or more pages, with every number in it constant or moving with the
- * page. Nothing inside the body area is ever removed. A line outside the band that repeats at a
+ * page, and only as a block at the page edge set clearly apart from the text; a candidate at normal
+ * line spacing from the text fails the file. Nothing inside the body area is ever removed. A line outside the band that repeats at a
  * page edge and stands apart from the body might be a header that cannot be proved, so it fails.
  * A margin line that appears once is kept as text (a known limit).
  */
@@ -43,19 +44,32 @@ function dropFurniture(pages: Line[][], step: number): Line[][] {
       return values.every((v) => v === values[0]) || offsets.every((o) => o === offsets[0]);
     });
   };
-  return pages.map((lines) =>
-    lines.filter((l, n) => {
-      if (inBand(l)) return !(PAGE_NUMBER.test(l.text) || repeats(l));
+  const candidate = (l: Line) => inBand(l) && (PAGE_NUMBER.test(l.text) || repeats(l));
+  const unclear = (l: Line) => new ExtractError(`page ${l.page}: "${l.text.slice(0, 60)}" sits in the page margin but runs on from the text`);
+  return pages.map((lines) => {
+    // The furniture blocks: candidates touching the top or bottom edge. Each block must stand
+    // clearly apart from the text (more than 1.5 line steps); otherwise it may be body text.
+    let top = 0;
+    while (top < lines.length && candidate(lines[top] as Line)) top += 1;
+    let bottom = lines.length;
+    while (bottom > top && candidate(lines[bottom - 1] as Line)) bottom -= 1;
+    const apart = (a: Line | undefined, b: Line | undefined) => !a || !b || Math.abs(a.y - b.y) > step * 1.5;
+    if (top > 0 && !apart(lines[top - 1], lines[top])) throw unclear(lines[top - 1] as Line);
+    if (bottom < lines.length && !apart(lines[bottom], lines[bottom - 1])) throw unclear(lines[bottom] as Line);
+    const middle = lines.slice(top, bottom);
+    const stray = middle.find(candidate);
+    if (stray) throw unclear(stray);
+    return middle.filter((l, n) => {
       const top = n === 0;
-      const bottom = n === lines.length - 1;
+      const bottom = n === middle.length - 1;
       if (!(top || bottom) || !repeats(l)) return true;
-      const neighbour = lines[top ? 1 : n - 1];
+      const neighbour = middle[top ? 1 : n - 1];
       if (neighbour && Math.abs(neighbour.y - l.y) > step * 2) {
         throw new ExtractError(`page ${l.page}: "${l.text.slice(0, 60)}" looks like a running ${top ? "header" : "footer"} outside the page margin`);
       }
       return true;
-    }),
-  );
+    });
+  });
 }
 
 function endsSentence(text: string): boolean {
@@ -68,9 +82,11 @@ export async function pdfLines(data: Uint8Array): Promise<TextLine[]> {
   try {
     const pages: Line[][] = [];
     const heights: number[] = [];
+    let pageWidth = 612;
     for (let n = 1; n <= pdf.numPages; n += 1) {
       const page = await pdf.getPage(n);
       const pageHeight = page.view[3] ?? 792;
+      pageWidth = page.view[2] ?? 612;
       const content = await page.getTextContent();
       const own: Line[] = [];
       let current: Line | null = null;
@@ -108,7 +124,8 @@ export async function pdfLines(data: Uint8Array): Promise<TextLine[]> {
     const all = body.flat();
     const left = Math.min(...all.map((l) => l.x));
     // Most lines, not the widest: a wide one-off header must not move the margin.
-    const right = quantile(all.map((l) => l.right), 0.9, 540);
+    // On a short file few lines reach the margin, so assume margins as wide on the right as the left.
+    const right = Math.max(quantile(all.map((l) => l.right), 0.9, 540), all.length < 20 ? pageWidth - left : 0);
     const slack = Math.max(6 * height, 0.15 * (right - left));
     for (const lines of body) {
       for (const line of lines) {

@@ -73,8 +73,10 @@ function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
     if (!text) return;
     const heading = headingOf(text);
     const allowed = line.canHead || forced.has(index);
-    const opens = heading !== null && allowed && follows(section, heading.number);
-    if (heading && !allowed && !line.inTable && follows(section, heading.number)) vetoed.push({ line: index, number: heading.number, at: section });
+    // Only text that starts like a clause can open one, so a wrapped lower-case line never does.
+    const fits = heading !== null && follows(section, heading.number) && clauseLike(heading.body);
+    const opens = fits && allowed;
+    if (heading && fits && !allowed && !line.inTable) vetoed.push({ line: index, number: heading.number, at: section });
     let body = text;
     if (heading && opens) {
       section = heading.number;
@@ -92,7 +94,7 @@ function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
 
 /** Text after a clause number that reads like the start of a clause, not the middle of a sentence. */
 function clauseLike(body: string): boolean {
-  return body === "" || /^["'“‘(\p{Lu}]/u.test(body);
+  return body === "" || /^["'“‘($£€\p{Lu}\d]/u.test(body);
 }
 
 /**
@@ -101,7 +103,8 @@ function clauseLike(body: string): boolean {
  * that layout kept from opening a clause opens it after all only when its number never opens
  * anywhere, no other line in the file starts with that number, its text starts like a clause, and
  * it fits exactly between the clause before and the clause after. Lower-case text stays where it
- * is. Any other line that starts like a clause and would fill a gap in the numbering fails the file.
+ * is. Any other line that starts like a clause and would fill a gap in the numbering fails the
+ * file, as does any dotted number, or any fresh line after the first clause, that never opens.
  */
 export function toBlocks(docId: string, lines: TextLine[]): Block[] {
   const fail = (index: number, why: string): never => {
@@ -130,7 +133,13 @@ export function toBlocks(docId: string, lines: TextLine[]): Block[] {
   const numbers = new Set(pass.opened.map((o) => o.number));
   lines.forEach((line, index) => {
     const heading = line.inTable ? null : headingOf(line.text);
-    if (!heading || numbers.has(heading.number) || !clauseLike(heading.body)) return;
+    if (!heading || numbers.has(heading.number)) return;
+    const dotted = heading.number.includes(".");
+    if (!clauseLike(heading.body)) return;
+    // A dotted number, or a line that layout says starts fresh after the first clause, must open
+    // its clause; if it did not, the numbering is broken and the file fails instead of misfiling it.
+    const firstOpened = pass.opened[0]?.line ?? Number.POSITIVE_INFINITY;
+    if (dotted || (line.canHead && index > firstOpened)) fail(index, `starts with ${heading.number}, which does not continue the numbering`);
     const before = [...pass.opened].reverse().find((o) => o.line < index)?.number ?? null;
     const after = pass.opened.find((o) => o.line > index)?.number;
     if (follows(before, heading.number) && (after === undefined || follows(heading.number, after))) {
