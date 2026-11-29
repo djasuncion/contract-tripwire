@@ -171,7 +171,8 @@ Made before the build, in a fresh session that has not seen any code, by pasting
 
 ```
 Create eval/holdout/ for this project. Read only F:/dev/showcase/AGENTS.md, AGENTS.md and
-the Data, Holdout and Score sections of docs/SPEC.md. Work on branch chore/holdout, from main.
+the Data, Holdout and Score sections of the spec (git show docs/spec:docs/SPEC.md).
+Work on branch chore/holdout, from main.
 Do not read data/dev/. Invent a different agency from scratch. Write 12 documents
 (9 contracts, 3 amendments; 6 PDF, 6 DOCX; at most 1,500 words each), 12 decisions, and
 expected.json with exactly 24 conflicts, 8 lookalikes and 4 ambiguous cases. Cover all 9 trap
@@ -181,8 +182,10 @@ each difference by re-reading the text and adjusting the documents or the list u
 totals are exact. Generate files with a temporary script outside the repo and do not commit
 it. Check with code that each expected quote occurs exactly once in its document and that each
 deadline is right. Commit only eval/holdout/. Push and open a pull request; do not merge it.
-Switch the working folder back to main. Give me 5 cases to spot-check. Write no app code.
+Switch the working folder back to docs/spec. Give me 5 cases to spot-check. Write no app code.
 ```
+
+The spec is only on local branch `docs/spec` until the build's first pull request, which starts from that branch and carries it to `main`.
 
 1. The owner spot-checks at least 5 cases and leaves the pull request open. Its `verify` check is red because there is no app yet.
 2. After the build's first pull request merges, the owner clicks **Update branch** on the holdout pull request and merges it once green.
