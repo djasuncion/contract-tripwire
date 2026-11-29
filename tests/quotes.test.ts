@@ -71,3 +71,8 @@ test("the page is the one where the quote starts", () => {
   expect(pageOf(blocks, clause, clause.text.indexOf("First"))).toBe(1);
   expect(pageOf(blocks, clause, clause.text.indexOf("Second"))).toBe(2);
 });
+
+test("clause sections are stored as plain ids", () => {
+  const labelled: Block[] = [{ docId: "a", blockId: "a-1", section: "Section 7.2.", page: null, text: "Text." }];
+  expect(toClauses(labelled)[0]?.section).toBe("7.2");
+});

@@ -63,15 +63,22 @@ export function findDates(text: string): Set<string> {
   return found;
 }
 
+const MAX_SHIFT = { days: 36_600, months: 1_200 };
+
+/** Calendar days or months; a month-end day is clamped. Null for anything outside years 1000 to 2999. */
 export function shift(anchor: string, amount: number, unit: "days" | "months", direction: "before" | "after"): string | null {
   const date = parseIso(anchor);
-  if (!date || !Number.isInteger(amount) || amount < 0) return null;
+  if (!date || date.y < 1000 || !Number.isInteger(amount) || amount < 0 || amount > MAX_SHIFT[unit]) return null;
   const by = direction === "before" ? -amount : amount;
-  if (unit === "days") return new Date(Date.UTC(date.y, date.m - 1, date.d + by)).toISOString().slice(0, 10);
-  const index = date.y * 12 + (date.m - 1) + by;
-  const year = Math.floor(index / 12);
-  const month = index - year * 12 + 1;
-  return iso(year, month, Math.min(date.d, daysInMonth(year, month)));
+  let result: string | null;
+  if (unit === "days") result = new Date(Date.UTC(date.y, date.m - 1, date.d + by)).toISOString().slice(0, 10);
+  else {
+    const index = date.y * 12 + (date.m - 1) + by;
+    const year = Math.floor(index / 12);
+    const month = index - year * 12 + 1;
+    result = iso(year, month, Math.min(date.d, daysInMonth(year, month)));
+  }
+  return result && /^[12]\d{3}-/.test(result) ? result : null;
 }
 
 export function deadlineDate(deadline: Deadline): string | null {

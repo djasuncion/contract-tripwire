@@ -99,3 +99,37 @@ test("a whole section may be targeted through its subsections", () => {
   expect(result.dropped).toEqual([]);
   expect([...result.clauses.keys()]).not.toContain("msa#7.1");
 });
+
+test("deleting 7.1 leaves 7.10 alone", () => {
+  const more = [...all, clause("msa", "7.10", "The Agency keeps records.")];
+  const op: Operation = { ...replace, kind: "delete" };
+  const found = [...clausesInForce(more, [{ docId: "amend1", operations: [op] }], "2026-12-31").clauses.keys()];
+  expect(found).toContain("msa#7.10");
+  expect(found).not.toContain("msa#7.1");
+});
+
+test("an amendment section that deletes stays in force after a later replacement", () => {
+  const del: Operation = { ...replace, kind: "delete", targetSection: "7.2", quote: "Section 7.1 is replaced" };
+  const found = keys([replace, del], "2026-12-31", [later]);
+  expect(found).toContain("amend1#2");
+});
+
+test("an amendment with no readable change is UNSURE", () => {
+  const result = clausesInForce(all, [{ docId: "amend1", operations: [] }], "2026-01-01");
+  expect(result.tainted.get("amend1")).toMatch(/No change/);
+});
+
+test("two changes to one section on the same day are UNSURE", () => {
+  const same = { ...later, effectiveDate: "2026-03-01" };
+  const twoDates = all.map((c) => (c.docId === "amend2" && c.section === "1" ? { ...c, text: `${c.text} Also 1 March 2026.` } : c));
+  const result = clausesInForce(
+    twoDates,
+    [
+      { docId: "amend1", operations: [replace] },
+      { docId: "amend2", operations: [same] },
+    ],
+    "2026-12-31",
+  );
+  expect(result.dropped).toEqual([]);
+  expect([...result.tainted.keys()].sort()).toEqual(["amend1", "amend2", "msa"]);
+});

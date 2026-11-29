@@ -78,6 +78,24 @@ export function clausesInForce(all: Clause[], amendments: Amendment[], asOf: str
     const targets = known.has(operation.targetDocId) ? [operation.targetDocId] : [...known];
     for (const target of [...targets, docId]) tainted.set(target, why);
   }
+  for (const { docId, operations } of amendments) {
+    if (operations.length === 0) tainted.set(docId, `No change in this amendment could be read (${docId}).`);
+  }
+  for (const a of active) {
+    const clash = active.find(
+      (b) =>
+        b !== a &&
+        a.op.kind !== "add" &&
+        b.op.kind !== "add" &&
+        b.op.effectiveDate === a.op.effectiveDate &&
+        b.op.targetDocId === a.op.targetDocId &&
+        covers(sectionId(b.op.targetSection), sectionId(a.op.targetSection)),
+    );
+    if (clash) {
+      const why = `Two changes to section ${sectionId(a.op.targetSection)} take effect on the same day.`;
+      for (const doc of [a.op.targetDocId, a.docId, clash.docId]) tainted.set(doc, why);
+    }
+  }
   for (const { docId, op } of checked) {
     const why = tainted.get(op.targetDocId);
     if (why) tainted.set(docId, why);

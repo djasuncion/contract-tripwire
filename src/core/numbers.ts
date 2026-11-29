@@ -67,7 +67,7 @@ function findWords(text: string): NumberAt[] {
 
 function findDigits(text: string): NumberAt[] {
   const found: NumberAt[] = [];
-  const pattern = /(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?![\d]|[.,]\d)(?:\s?(k|m)\b|\s+(thousand|million)\b)?/gi;
+  const pattern = /(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?![\d]|[.,]\d)(?:(k|m)\b|\s+(thousand|million)\b)?/gi;
   for (const m of text.matchAll(pattern)) {
     const suffix = (m[3] ?? m[4] ?? "").toLowerCase();
     const scale = suffix.startsWith("m") ? 1_000_000 : suffix ? 1000 : 1;
@@ -83,71 +83,89 @@ export function findNumbers(text: string): NumberAt[] {
 
 export type Period = { amount: number; unit: Unit };
 
-const JOINERS =
-  "and|or|to|but|nor|not|no|more|less|later|earlier|fewer|than|at|least|most|up|full|consecutive|calendar|clear";
-const UNIT_AFTER = new RegExp(
-  `^(?:[\\s-]|\\([^)]{1,30}\\)|\\b(?:${JOINERS})\\b|\\d[\\d,]*|\\b(?:${[...ONES, ...TENS, "hundred"].join("|")})\\b)*?` +
-    "\\b(business day|working day|banking day|day|week|month|year)s?\\b",
-  "i",
-);
+const WORD = `\\b(?:${[...ONES, ...TENS, "hundred"].join("|")})\\b`;
+const PAREN = "(?:\\s*\\([^)]{1,20}\\))?";
+const NUM = `(?:\\d[\\d,]*(?:\\.\\d+)?|${WORD}(?:[\\s-]+${WORD})*)${PAREN}`;
+const UNIT = "(?:(?:calendar|full|consecutive|clear)\\s+)?(business day|working day|banking day|day|week|month|year)s?\\b";
+const DIRECT = new RegExp(`^${PAREN}[\\s-]*${UNIT}`, "i");
+const JOIN = "-|to|through|or|and|but\\s+(?:no|not)\\s+(?:more|less|later|earlier)\\s+than|but\\s+(?:at\\s+most|at\\s+least|up\\s+to)";
+const RANGE = new RegExp(`^${PAREN}\\s*(?:${JOIN})\\s*(${NUM})[\\s-]*${UNIT}`, "i");
+const REFERENCE = /\b(?:clauses?|sections?|schedules?|exhibits?|annex(?:es)?|appendix|appendices|articles?|paragraphs?|items?|parts?)\s*$/i;
 
-/** Periods with their unit. Weeks count as 7 days and years as 12 months. */
+function toPeriod(value: number, unit: string): Period[] {
+  switch (unit.toLowerCase()) {
+    case "day":
+      return [{ amount: value, unit: "days" }];
+    case "week":
+      return [{ amount: value * 7, unit: "days" }];
+    case "month":
+      return [{ amount: value, unit: "months" }];
+    case "year":
+      return value >= 100 ? [] : [{ amount: value * 12, unit: "months" }];
+    default:
+      return [{ amount: value, unit: "business_days" }];
+  }
+}
+
+/**
+ * Periods with their unit. Weeks count as 7 days and years as 12 months. A number shares a later
+ * unit only as the low end of a range ("30 to 60 days"), never as a clause reference or an amount.
+ */
 export function findPeriods(text: string): Period[] {
-  return findNumbers(text).flatMap(({ value, end }): Period[] => {
-    const match = UNIT_AFTER.exec(text.slice(end).replace(/^\)/, ""));
-    switch (match?.[1]?.toLowerCase()) {
-      case undefined:
-        return [];
-      case "day":
-        return [{ amount: value, unit: "days" }];
-      case "week":
-        return [{ amount: value * 7, unit: "days" }];
-      case "month":
-        return [{ amount: value, unit: "months" }];
-      case "year":
-        return [{ amount: value * 12, unit: "months" }];
-      default:
-        return [{ amount: value, unit: "business_days" }];
-    }
+  return findNumbers(text).flatMap(({ value, start, end }): Period[] => {
+    if (REFERENCE.test(text.slice(0, start).replace(/\($/, ""))) return [];
+    const after = text.slice(end).replace(/^\)/, "");
+    const direct = DIRECT.exec(after);
+    if (direct?.[1]) return toPeriod(value, direct[1]);
+    const range = RANGE.exec(after);
+    const high = findNumbers(range?.[1] ?? "")[0];
+    if (!range?.[2] || !high || high.value < value) return [];
+    return toPeriod(value, range[2]);
   });
 }
 
-const MARKS: [RegExp, string][] = [
-  [/(?:US\$|USD)$/i, "USD"],
-  [/(?:CA\$|C\$|CAD)$/i, "CAD"],
-  [/(?:AU\$|A\$|AUD)$/i, "AUD"],
-  [/(?:£|GBP)$/i, "GBP"],
-  [/(?:€|EUR)$/i, "EUR"],
-  [/\$$/, "USD"],
+const NAMES: [string, string][] = [
+  ["USD|US dollars|U\\.S\\. dollars", "USD"],
+  ["CAD|Canadian dollars", "CAD"],
+  ["AUD|Australian dollars", "AUD"],
+  ["GBP|pounds(?: sterling)?", "GBP"],
+  ["EUR|euros?", "EUR"],
 ];
-const AFTER: [RegExp, string][] = [
-  [/^\)?\s*(?:USD|US dollars|U\.S\. dollars)\b/i, "USD"],
-  [/^\)?\s*(?:CAD|Canadian dollars)\b/i, "CAD"],
-  [/^\)?\s*(?:AUD|Australian dollars)\b/i, "AUD"],
-  [/^\)?\s*(?:GBP|pounds(?: sterling)?)\b/i, "GBP"],
-  [/^\)?\s*(?:EUR|euros?)\b/i, "EUR"],
-  [/^\)?\s*dollars\b/i, "USD"],
-];
+const PREFIXES: Record<string, string> = { US: "USD", USD: "USD", C: "CAD", CA: "CAD", CAD: "CAD", A: "AUD", AU: "AUD", AUD: "AUD" };
+const SYMBOLS: Record<string, string> = { $: "USD", "£": "GBP", "€": "EUR" };
+const CODES = /\b(USD|CAD|AUD|GBP|EUR|NZD|SGD|HKD|CHF|JPY|INR|MXN)\s*$/;
 
-/** Currency written next to a number. A bare $ is read as USD. */
+/** Currency written next to a number. A bare $ is read as USD; a $ with any other letters is unknown. */
 export function currencyAt(text: string, at: NumberAt): string | null {
-  const before = text.slice(0, at.start).trimEnd().replace(/\($/, "");
+  const before = text.slice(0, at.start).trimEnd();
   const after = text.slice(at.end);
-  const code = /(USD|CAD|AUD)\s*\$$/i.exec(before);
-  if (code?.[1]) return code[1].toUpperCase();
-  for (const [pattern, currency] of AFTER.slice(0, 5)) if (pattern.test(after)) return currency;
-  for (const [pattern, currency] of MARKS) if (pattern.test(before)) return currency;
-  return AFTER.slice(5).find(([pattern]) => pattern.test(after))?.[1] ?? null;
+  const symbol = /(?:\b([A-Z]{1,3})|\b(USD|CAD|AUD)\s+)?([$£€])$/.exec(before);
+  const letters = symbol?.[1] ?? symbol?.[2];
+  if (symbol && letters) return symbol[3] === "$" ? (PREFIXES[letters] ?? `${letters}$`) : `${letters}${symbol[3]}`;
+  if (!symbol) {
+    const code = CODES.exec(before);
+    if (code?.[1]) return code[1];
+  }
+  for (const [names, currency] of NAMES) if (new RegExp(`^\\)?\\s*(?:${names})\\b`, "i").test(after)) return currency;
+  for (const [names, currency] of NAMES) {
+    if (new RegExp(`\\b(?:${names})\\s*\\(\\s*[$£€]?$`, "i").test(before)) return currency;
+  }
+  if (symbol?.[3]) return SYMBOLS[symbol[3]] ?? null;
+  return /^\)?\s*dollars\b/i.test(after) ? "USD" : null;
 }
 
 export const CURRENCIES = new Set(["USD", "CAD", "AUD", "GBP", "EUR"]);
+
+function insideDate(text: string, at: NumberAt): boolean {
+  return /\d[-/.]$/.test(text.slice(0, at.start)) || /^[-/.]\d/.test(text.slice(at.end));
+}
 
 /** True when the text states this number in this currency, or as a plain quantity for other units. */
 export function statesAmount(text: string, value: number, currency: string): boolean {
   const wanted = currency.trim().toUpperCase();
   return findNumbers(text).some((at) => {
-    if (Math.abs(at.value - value) > 1e-9) return false;
+    if (Math.abs(at.value - value) > 1e-9 || insideDate(text, at)) return false;
     const actual = currencyAt(text, at);
-    return CURRENCIES.has(wanted) || /^[A-Z]{3}$/.test(wanted) ? actual === wanted : actual === null;
+    return /^[A-Z]{3}$/.test(wanted) ? actual === wanted : actual === null;
   });
 }

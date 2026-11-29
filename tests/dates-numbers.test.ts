@@ -105,8 +105,49 @@ describe("statesAmount", () => {
     ["5,000 items", 5000, "USD", false],
     ["at most 40 hours", 40, "hours", true],
     ["at most $40", 40, "hours", false],
-    ["CHF 40", 40, "CHF", false],
+    ["CHF 40", 40, "CHF", true],
+    ["CHF 40", 40, "USD", false],
+    ["not exceed NZ$5,000", 5000, "USD", false],
+    ["not exceed S$5,000", 5000, "USD", false],
+    ["not exceed HK$5,000", 5000, "USD", false],
+    ["NZ$5,000", 5000, "NZ$", false],
+    ["five thousand Canadian dollars ($5,000)", 5000, "USD", false],
+    ["five thousand Canadian dollars ($5,000)", 5000, "CAD", true],
+    ["five thousand US dollars ($5,000)", 5000, "USD", true],
+    ["a fee of $5,000", 5000, "USD", true],
+    ["USD $5,000", 5000, "USD", true],
+    ["€5,000 or £5,000", 5000, "GBP", true],
+    ["effective 2026-03-30", 30, "hours", false],
+    ["on 3/30/2026", 30, "hours", false],
   ])("%s has %d %s: %s", (text, value, currency, expected) => {
     expect(statesAmount(text, value, currency)).toBe(expected);
   });
+  test("a unit letter needs no space to scale", () => {
+    expect(findNumbers("10 m of cable").map((n) => n.value)).toEqual([10]);
+  });
+});
+
+describe("periods are not borrowed", () => {
+  test.each([
+    ["Subject to clause 7 and 30 days notice", [30]],
+    ["fees of 5,000 or 30 days", [30]],
+    ["Schedule 2 to 5 years", [60]],
+    ["the 2026 calendar year", []],
+    ["2100 is not a leap year, so 36,600 days", [36600]],
+    ["30 to 60 days", [30, 60]],
+    ["thirty (30) to sixty (60) days", [30, 30, 60, 60]],
+    ["between sixty and ninety days", [60, 90]],
+    ["30-60 days", [30, 60]],
+    ["at least 30 but at most 60 days", [30, 60]],
+  ])("%s", (text, amounts) => {
+    expect(findPeriods(text).map((p) => p.amount)).toEqual(amounts);
+  });
+});
+
+test("shift refuses absurd or out-of-range input", () => {
+  expect(shift("2026-01-01", 1e9, "days", "after")).toBeNull();
+  expect(shift("2026-01-01", 1e6, "months", "after")).toBeNull();
+  expect(shift("0050-03-01", 1, "days", "after")).toBeNull();
+  expect(shift("2999-12-31", 1, "days", "after")).toBeNull();
+  expect(shift("2026-01-01", 36_600, "days", "after")).toBe("2126-03-18");
 });
