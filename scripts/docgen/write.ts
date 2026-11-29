@@ -1,4 +1,5 @@
 import { AlignmentType, Document, Packer, PageBreak, Paragraph, TextRun } from "docx";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import type { DocSource } from "./model.ts";
 
@@ -78,6 +79,20 @@ export async function writePdf(doc: DocSource, options: Partial<PdfLayout> = {})
   return pdf.save({ useObjectStreams: false });
 }
 
+const FIXED_TIME = new Date("2026-01-01T00:00:00Z");
+
+/** Word stamps the current time into the file; fix it so the same source gives the same bytes. */
+function reproducible(docx: Uint8Array): Uint8Array {
+  const files = unzipSync(docx);
+  const core = files["docProps/core.xml"];
+  if (core) {
+    const stamp = FIXED_TIME.toISOString().replace(/\.\d+Z$/, "Z");
+    files["docProps/core.xml"] = strToU8(strFromU8(core).replace(/(<dcterms:(?:created|modified)[^>]*>)[^<]*/g, `$1${stamp}`));
+  }
+  const sorted = Object.fromEntries(Object.keys(files).sort().map((name) => [name, [files[name] as Uint8Array, { mtime: FIXED_TIME }] as const]));
+  return zipSync(sorted as Parameters<typeof zipSync>[0]);
+}
+
 /** Text runs, with a "\n" as a manual line break. */
 function runs(text: string): TextRun[] {
   return text.split("\n").map((part, i) => new TextRun({ text: part, ...(i > 0 ? { break: 1 } : {}) }));
@@ -105,7 +120,7 @@ export async function writeDocx(doc: DocSource): Promise<Uint8Array> {
     title: doc.title,
     sections: [{ children }],
   });
-  return new Uint8Array(await Packer.toBuffer(built));
+  return reproducible(new Uint8Array(await Packer.toBuffer(built)));
 }
 
 export function writeDoc(doc: DocSource): Promise<Uint8Array> {

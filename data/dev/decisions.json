@@ -1,0 +1,42 @@
+[
+  {
+    "id": "d1",
+    "text": "Hire Kestrel Code LLC to build the back end of the Larkfield website under SOW 3, starting 7 December 2026, with read access to Larkfield's product database.",
+    "asOf": "2026-11-16"
+  },
+  {
+    "id": "d2",
+    "text": "Hire Northpine Studio LLC to design the Larkfield brand refresh under a new Statement of Work with a fee of US$64,000, and offer Priya Shah, Larkfield's marketing lead who has worked with us on the Larkfield website, a job as our creative director.",
+    "asOf": "2026-11-16"
+  },
+  {
+    "id": "d3",
+    "text": "Sign a contract with Pinecrest Clinics, a private outpatient clinic group in Portland, Oregon, on 1 December 2026 to build their patient booking app.",
+    "asOf": "2026-11-20"
+  },
+  {
+    "id": "d4",
+    "text": "Sublet four desks in our Fernhill office to Copperleaf Media from 1 January 2027 for US$1,600 a month.",
+    "asOf": "2026-11-20"
+  },
+  {
+    "id": "d5",
+    "text": "Let our Fernhill office lease end on 31 December 2026, and cut our professional indemnity insurance to US$500,000 per claim from 1 December 2026.",
+    "asOf": "2026-11-20"
+  },
+  {
+    "id": "d6",
+    "text": "Cancel the Canopy Analytics licence at the end of this year and build our own in-house dashboard that copies the Canopy dashboards our team likes.",
+    "asOf": "2026-11-25"
+  },
+  {
+    "id": "d7",
+    "text": "Move the Orchard Health patient portal, including all Client Data, from Ember Cloud's Oregon region to Ember's Frankfurt region in Germany to cut hosting costs.",
+    "asOf": "2026-11-25"
+  },
+  {
+    "id": "d8",
+    "text": "Use the Canopy Analytics SDK inside the Larkfield website code that we deliver to Larkfield under SOW 3.",
+    "asOf": "2026-11-16"
+  }
+]
