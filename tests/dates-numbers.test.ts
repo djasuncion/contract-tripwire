@@ -237,7 +237,7 @@ test("shift refuses absurd or out-of-range input", () => {
 
 test("reference lists do not backtrack for long", () => {
   const started = performance.now();
-  expect(findPeriods(`section ${"or".repeat(36)} ! 5 widgets`)).toEqual([]);
+  expect(findPeriods(`section ${"or".repeat(38)} ! 5 widgets`)).toEqual([]);
   expect(findPeriods(`section or ! 5 widgets ${"and 1 ".repeat(100)}`)).toEqual([]);
   expect(performance.now() - started).toBeLessThan(2000);
 });
