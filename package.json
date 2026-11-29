@@ -14,7 +14,8 @@
     "build": "next build",
     "verify": "npm run lint && npm run typecheck && npm run test && npm run build && node scripts/check-out.ts",
     "score": "node scripts/score.ts",
-    "data:dev": "node scripts/data-dev.ts"
+    "data:dev": "node scripts/data-dev.ts",
+    "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
     "mammoth": "1.13.0",
