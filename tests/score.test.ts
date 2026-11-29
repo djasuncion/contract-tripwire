@@ -216,3 +216,47 @@ describe("pass marks", () => {
     expect(s.pass).toBe(false);
   });
 });
+
+describe("cases that share a place", () => {
+  const b = kase("d1", "conflict", "b", "1", { altSections: [{ docId: "a", section: "1" }], deadline: "2026-11-01" });
+  const orders = <T>(x: T, y: T): [string, T[]][] => [
+    ["one order", [x, y]],
+    ["other order", [y, x]],
+  ];
+  test.each(orders(hit("d1", "a", "1"), hit("d1", "b", "1", "TRIPPED", { deadline: "2026-11-01" })))(
+    "a group matched to another case does not count toward this one: %s",
+    (_name, findings) => {
+      const s = scoreRun([kase("d1", "conflict", "a", "1"), b], findings, 0, DEV_MARKS);
+      expect(s.found).toBe(2);
+      expect(s.deadlines).toEqual({ expected: 1, correct: 1 });
+    },
+  );
+  test.each(
+    orders(hit("d1", "a", "1", "TRIPPED", { deadline: "2026-10-01" }), hit("d1", "b", "1", "TRIPPED", { deadline: "2026-11-01" })),
+  )("two right dates at shared places are both right: %s", (_name, findings) => {
+    const s = scoreRun([kase("d1", "conflict", "a", "1", { deadline: "2026-10-01" }), b], findings, 0, DEV_MARKS);
+    expect(s.deadlines).toEqual({ expected: 2, correct: 2 });
+  });
+  test.each(
+    orders(hit("d1", "a", "1", "TRIPPED", { deadline: "2026-11-01" }), hit("d1", "b", "1", "TRIPPED", { deadline: "2026-10-01" })),
+  )("when each case lists the other's place, the assignment with right dates wins: %s", (_name, findings) => {
+    const cases = [
+      kase("d1", "conflict", "a", "1", { altSections: [{ docId: "b", section: "1" }], deadline: "2026-10-01" }),
+      kase("d1", "conflict", "b", "1", { altSections: [{ docId: "a", section: "1" }], deadline: "2026-11-01" }),
+    ];
+    const s = scoreRun(cases, findings, 0, DEV_MARKS);
+    expect(s.found).toBe(2);
+    expect(s.deadlines).toEqual({ expected: 2, correct: 2 });
+  });
+  test.each(orders(hit("d1", "b", "1", "TRIPPED", { deadline: "2026-11-01" }), hit("d1", "a", "1", "TRIPPED", { deadline: "2026-12-01" })))(
+    "an unmatched group with a wrong date still fails the case: %s",
+    (_name, findings) => {
+      expect(scoreRun([b], findings, 0, DEV_MARKS).deadlines.correct).toBe(0);
+    },
+  );
+  test("a large shared group of cases still finds every case it can", () => {
+    const many = Array.from({ length: 12 }, (_, i) => kase("d1", "conflict", "a", String(i), { altSections: [{ docId: "a", section: String(i + 1) }] }));
+    const findings = Array.from({ length: 12 }, (_, i) => hit("d1", "a", String(i + 1)));
+    expect(scoreRun(many, findings, 0, DEV_MARKS).found).toBe(12);
+  });
+});

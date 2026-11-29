@@ -106,23 +106,109 @@ function groupFindings(findings: Graded[]): Group[] {
   return [...groups.values()];
 }
 
-/** Each group matches at most one case: a maximum matching, found by augmenting paths. */
-function match(groups: Group[], cases: { index: number; c: Expected }[]): Map<number, Group> {
-  const owner = new Map<number, Group>();
-  const fits = (g: Group, c: Expected) => g.decisionId === c.decisionId && places(c).includes(g.key);
-  const tryGroup = (g: Group, seen: Set<number>): boolean => {
-    for (const { index, c } of cases) {
-      if (!fits(g, c) || seen.has(index)) continue;
-      seen.add(index);
-      const current = owner.get(index);
-      if (!current || tryGroup(current, seen)) {
-        owner.set(index, g);
-        return true;
+type Indexed = { index: number; c: Expected };
+
+const fitsCase = (g: Group, c: Expected) => g.decisionId === c.decisionId && places(c).includes(g.key);
+
+/**
+ * Dates a found case shows: those of its own group plus those of any TRIPPED group at its places
+ * that matched no case. A group matched to another case belongs to that case only.
+ */
+function datesFor(c: Expected, own: Group, free: Group[]): string[] {
+  return [...new Set([own, ...free.filter((g) => fitsCase(g, c))].flatMap((g) => [...g.deadlines]))].sort();
+}
+
+function deadlineOk(c: Expected, dates: string[]): boolean {
+  return dates.length === 1 && dates[0] === c.deadline;
+}
+
+/** Cases and groups linked through shared places, so each part can be matched on its own. */
+function components(groups: Group[], cases: Indexed[]): { groups: Group[]; cases: Indexed[] }[] {
+  const parts: { groups: Group[]; cases: Indexed[] }[] = [];
+  const seenCase = new Set<number>();
+  for (const start of cases) {
+    if (seenCase.has(start.index)) continue;
+    const part = { groups: [] as Group[], cases: [] as Indexed[] };
+    const queue = [start];
+    seenCase.add(start.index);
+    while (queue.length > 0) {
+      const current = queue.pop();
+      if (!current) break;
+      part.cases.push(current);
+      for (const g of groups.filter((x) => fitsCase(x, current.c) && !part.groups.includes(x))) {
+        part.groups.push(g);
+        for (const other of cases.filter((o) => !seenCase.has(o.index) && fitsCase(g, o.c))) {
+          seenCase.add(other.index);
+          queue.push(other);
+        }
       }
     }
-    return false;
-  };
-  for (const g of groups) tryGroup(g, new Set());
+    parts.push(part);
+  }
+  return parts;
+}
+
+const MAX_EXHAUSTIVE = 9;
+
+/**
+ * Each group matches at most one case. Among the assignments that find the most cases, the one
+ * with the most correct deadlines wins; ties go to the first in a fixed order of cases and
+ * places, so the result never depends on the order of the findings.
+ */
+function match(groups: Group[], cases: Indexed[]): Map<number, Group> {
+  const sortedGroups = [...groups].sort((a, b) => `${a.decisionId}|${a.key}`.localeCompare(`${b.decisionId}|${b.key}`));
+  const owner = new Map<number, Group>();
+  for (const part of components(sortedGroups, cases)) {
+    const partCases = [...part.cases].sort((a, b) => a.index - b.index);
+    const partGroups = sortedGroups.filter((g) => part.groups.includes(g));
+    if (partCases.length > MAX_EXHAUSTIVE) {
+      // Too many to try every assignment: a maximum matching by augmenting paths, in the fixed order.
+      const tryGroup = (g: Group, seen: Set<number>): boolean => {
+        for (const { index, c } of partCases) {
+          if (!fitsCase(g, c) || seen.has(index)) continue;
+          seen.add(index);
+          const current = owner.get(index);
+          if (!current || tryGroup(current, seen)) {
+            owner.set(index, g);
+            return true;
+          }
+        }
+        return false;
+      };
+      for (const g of partGroups) tryGroup(g, new Set());
+      continue;
+    }
+    let best: { found: number; dates: number; pick: (Group | null)[] } = { found: -1, dates: -1, pick: [] };
+    const pick: (Group | null)[] = [];
+    const walk = (i: number) => {
+      if (i === partCases.length) {
+        const used = pick.filter((g): g is Group => g !== null);
+        const free = partGroups.filter((g) => !used.includes(g));
+        const found = used.length;
+        const dates = partCases.filter(({ c }, n) => {
+          const own = pick[n];
+          return own && c.deadline && deadlineOk(c, datesFor(c, own, free));
+        }).length;
+        if (found > best.found || (found === best.found && dates > best.dates)) best = { found, dates, pick: [...pick] };
+        return;
+      }
+      const c = partCases[i]?.c;
+      for (const g of partGroups) {
+        if (!c || !fitsCase(g, c) || pick.includes(g)) continue;
+        pick.push(g);
+        walk(i + 1);
+        pick.pop();
+      }
+      pick.push(null);
+      walk(i + 1);
+      pick.pop();
+    };
+    walk(0);
+    best.pick.forEach((g, n) => {
+      const kase = partCases[n];
+      if (g && kase) owner.set(kase.index, g);
+    });
+  }
   return owner;
 }
 
@@ -136,9 +222,11 @@ export function scoreRun(expected: Expected[], findings: Graded[], rejected: num
   const conflictCases = indexed.filter(({ c }) => c.kind === "conflict");
   const tripped = groups.filter((g) => g.label === "TRIPPED");
   const foundBy = match(tripped, conflictCases);
+  const matched = new Set(foundBy.values());
+  const free = tripped.filter((g) => !matched.has(g));
   const ambiguousCases = indexed.filter(({ c }) => c.kind === "ambiguous");
 
-  const fits = (g: Group, c: Expected) => g.decisionId === c.decisionId && places(c).includes(g.key);
+  const fits = fitsCase;
   const at = (g: Group, kinds: Expected["kind"][]) =>
     expected.some((c) => kinds.includes(c.kind) && c.decisionId === g.decisionId && places(c).includes(g.key));
   const touching = (c: Expected, label: Group["label"]) =>
@@ -148,8 +236,8 @@ export function scoreRun(expected: Expected[], findings: Graded[], rejected: num
     if (c.kind === "conflict") {
       const group = foundBy.get(index);
       if (group) {
-        const shown = [...new Set(tripped.filter((g) => fits(g, c)).flatMap((g) => [...g.deadlines]))].sort();
-        const deadline = c.deadline ? { expected: c.deadline, shown, ok: shown.length === 1 && shown[0] === c.deadline } : undefined;
+        const shown = datesFor(c, group, free);
+        const deadline = c.deadline ? { expected: c.deadline, shown, ok: deadlineOk(c, shown) } : undefined;
         return { index, case: c, result: "found", ...(deadline ? { deadline } : {}) };
       }
       return { index, case: c, result: touching(c, "UNSURE") ? "unsure" : "missed" };
