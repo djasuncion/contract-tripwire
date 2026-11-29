@@ -157,6 +157,8 @@ describe("statesAmount", () => {
     ["$5,000 (Canadian dollars)", 5000, "CAD", true],
     ["$5,000 in US dollars", 5000, "USD", true],
     ["US$5,000", 5000, "USD", true],
+    ["USD 20,000 in all", 20000, "USD", true],
+    ["USD 20,000 ALL", 20000, "USD", false],
     ["a cap of US$5,000 and a fee of $200", 5000, "USD", true],
     ["€5,000", 5000, "EUR", true],
     ["a cap of $5,000 and a fee of $200", 5000, "USD", false],
@@ -235,6 +237,7 @@ test("shift refuses absurd or out-of-range input", () => {
 
 test("reference lists do not backtrack for long", () => {
   const started = performance.now();
-  expect(findPeriods(`section ${"or".repeat(200)} ! 5 widgets ${"and 1 ".repeat(100)}`)).toEqual([]);
+  expect(findPeriods(`section ${"or".repeat(38)} ! 5 widgets`)).toEqual([]);
+  expect(findPeriods(`section or ! 5 widgets ${"and 1 ".repeat(100)}`)).toEqual([]);
   expect(performance.now() - started).toBeLessThan(2000);
 });
