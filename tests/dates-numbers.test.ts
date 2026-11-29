@@ -132,6 +132,34 @@ describe("statesAmount", () => {
     ["$5,000 USD", 5000, "USD", true],
     ["$5,000 CAD", 5000, "CAD", true],
     ["CAD 5,000 ($5,000 USD)", 5000, "USD", true],
+    ["$5,000 Canadian Dollars", 5000, "USD", false],
+    ["$5,000 Singapore Dollars", 5000, "USD", false],
+    ["nzd $5,000", 5000, "USD", false],
+    ["Nzd $5,000", 5000, "USD", false],
+    ["$5,000 nzd", 5000, "USD", false],
+    ["$5,000 (NZD)", 5000, "USD", false],
+    ["$5,000, NZD", 5000, "USD", false],
+    ["$5,000 [NZD]", 5000, "USD", false],
+    ["NZD: $5,000", 5000, "USD", false],
+    ["NZD ($5,000)", 5000, "USD", false],
+    ["$5,000 (New Zealand dollars)", 5000, "USD", false],
+    ["$5,000 (Canadian dollars)", 5000, "USD", false],
+    ["$ 5,000 NZ", 5000, "USD", false],
+    ["$5,000 in New Zealand dollars", 5000, "USD", false],
+    ["$5,000 (in SGD)", 5000, "USD", false],
+    ["Singapore dollars (the sum of $5,000)", 5000, "USD", false],
+    ["New Zealand dollar amount of $5,000", 5000, "USD", false],
+    ["All amounts are in New Zealand dollars. The cap is $5,000.", 5000, "USD", false],
+    ["a cap of $5,000, payable in Mexican pesos", 5000, "USD", false],
+    ["NZD 100 deposit and a cap of $5,000", 5000, "USD", false],
+    ["between NZ$1,000 and $5,000", 5000, "USD", false],
+    ["NZ$1,000-$5,000", 5000, "USD", false],
+    ["$5,000 (Canadian dollars)", 5000, "CAD", true],
+    ["$5,000 in US dollars", 5000, "USD", true],
+    ["a cap of $5,000 and a fee of $200", 5000, "USD", true],
+    ["¥5,000", 5000, "hours", false],
+    ["₹5,000", 5000, "hours", false],
+    ["₱5,000", 5000, "hours", false],
     ["effective 2026-03-30", 30, "hours", false],
     ["on 3/30/2026", 30, "hours", false],
   ])("%s has %d %s: %s", (text, value, currency, expected) => {
@@ -154,6 +182,12 @@ describe("periods are not borrowed", () => {
     ["between sixty and ninety days", [60, 90]],
     ["30-60 days", [30, 60]],
     ["at least 30 but at most 60 days", [30, 60]],
+    ["Phase 2 no later than 30 days after signature", [30]],
+    ["Milestone 1 not later than 30 days", [30]],
+    ["Invoice 3 more than 30 days overdue", [30]],
+    ["Tier 1 fewer than 10 days", [10]],
+    ["Option 2 and 30 days", [30]],
+    ["Option 2 or 30 days", [30]],
     ["sections 6 and 7 or 30 days", [30]],
     ["paragraph 4(2) and 30 days", [30]],
     ["Section 5 and 30 days notice", [30]],
@@ -172,4 +206,10 @@ test("shift refuses absurd or out-of-range input", () => {
   expect(shift("0050-03-01", 1, "days", "after")).toBeNull();
   expect(shift("2999-12-31", 1, "days", "after")).toBeNull();
   expect(shift("2026-01-01", 36_600, "days", "after")).toBe("2126-03-18");
+});
+
+test("reference lists do not backtrack for long", () => {
+  const started = performance.now();
+  expect(findPeriods(`section ${"or".repeat(200)} ! 5 widgets ${"and 1 ".repeat(100)}`)).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(500);
 });

@@ -92,15 +92,17 @@ const JOIN = [
   "-",
   "to",
   "through",
-  "or",
   "and",
-  "(?:(?:but|and|nor|or)\\s+)?(?:(?:no|not)\\s+)?(?:more|less|later|earlier|fewer)\\s+than",
+  "(?:but|and|nor|or)\\s+(?:(?:no|not)\\s+)?(?:more|less|later|earlier|fewer)\\s+than",
   "(?:but|and)\\s+(?:at\\s+most|at\\s+least|up\\s+to)",
 ].join("|");
-const RANGE = new RegExp(`^${PAREN}\\s*(?:${JOIN})\\s*(${NUM})[\\s-]*${UNIT}`, "i");
+const RANGE = new RegExp(`^${PAREN}\\s*(${JOIN})\\s*(${NUM})[\\s-]*${UNIT}`, "i");
 const REF_WORD = "clauses?|sections?|schedules?|exhibits?|annex(?:es)?|appendix|appendices|articles?|paragraphs?|items?|parts?";
 const REFERENCE = new RegExp(`\\b(?:${REF_WORD})\\s*$`, "i");
-const IN_REFERENCE = new RegExp(`\\b(?:${REF_WORD})\\s+[\\w.()]+(?:\\s*(?:,|and|or|to|&)\\s*[\\w.()]+)*\\s*(?:,|and|or|to|&|\\()?\\s*$`, "i");
+const IN_REFERENCE = new RegExp(
+  `\\b(?:${REF_WORD})\\s+[\\w.()]+(?:(?:\\s*,\\s*|\\s+(?:and|or|to|&)\\s+)[\\w.()]+){0,8}[\\s,(]*(?:(?:and|or|to|&)\\s*)?$`,
+  "i",
+);
 
 function toPeriod(value: number, unit: string): Period[] {
   switch (unit.toLowerCase()) {
@@ -119,7 +121,8 @@ function toPeriod(value: number, unit: string): Period[] {
 
 /**
  * Periods with their unit. Weeks count as 7 days and years as 12 months. A number shares a later
- * unit only as the low end of a rising range ("30 to 60 days"), never as a clause reference.
+ * unit only as the low end of a rising range ("30 to 60 days", "between 30 and 60 days"), never as
+ * a clause reference or a label.
  */
 export function findPeriods(text: string): Period[] {
   return findNumbers(text).flatMap(({ value, start, end }): Period[] => {
@@ -130,17 +133,28 @@ export function findPeriods(text: string): Period[] {
     if (direct?.[1]) return toPeriod(value, direct[1]);
     if (IN_REFERENCE.test(before)) return [];
     const range = RANGE.exec(after);
-    const high = findNumbers(range?.[1] ?? "")[0];
-    if (!range?.[2] || !high || high.value < value) return [];
-    return toPeriod(value, range[2]);
+    const high = findNumbers(range?.[2] ?? "")[0];
+    if (!range?.[1] || !range[3] || !high || high.value < value) return [];
+    if (range[1].toLowerCase() === "and" && !/\bbetween\s+$/i.test(before)) return [];
+    return toPeriod(value, range[3]);
   });
 }
 
-const PREFIXES: Record<string, string> = { US: "USD", USD: "USD", C: "CAD", CA: "CAD", CAD: "CAD", A: "AUD", AU: "AUD", AUD: "AUD" };
+const CODES = new Set(Intl.supportedValuesOf("currency"));
+const PREFIXES: Record<string, string> = { US: "USD", C: "CAD", CA: "CAD", A: "AUD", AU: "AUD" };
 const SYMBOLS: Record<string, string> = { $: "USD", "£": "GBP", "€": "EUR" };
 const NAME = "dollars?|pounds?(?:\\s+sterling)?|euros?";
-const QUALIFIERS: Record<string, string> = { "": "", us: "USD", "u.s.": "USD", canadian: "CAD", australian: "AUD" };
+const QUALIFIERS: Record<string, string> = { "": "", us: "USD", "u.s.": "USD", "united states": "USD", canadian: "CAD", australian: "AUD" };
 const NUMBER_WORDS = new Set([...ONES, ...TENS, "hundred", "thousand", "million"]);
+const FOREIGN_WORDS =
+  /\b(?:pesos?|francs?|yen|rupees?|pounds?|sterling|euros?|yuan|renminbi|rand|kron[aeo]r?|ringgit|baht|dirhams?|riyals?|rials?|shekels?|lira|liras|zloty|forints?|dinars?|rupiah|koruna|reais)\b/i;
+const DOLLAR_OK = new Set(["", "us", "u.s.", "states", "in", "of", "the", "and", "or", "a", "per", "any", "$", ...NUMBER_WORDS]);
+const GAP = "[\\s)\\]\\[(,:]*";
+
+function code(word: string | undefined): string | null {
+  const upper = (word ?? "").toUpperCase();
+  return CODES.has(upper) ? upper : null;
+}
 
 function fromName(qualifier: string, name: string): string {
   const words = qualifier.split(/\s+/).filter((w) => w && !NUMBER_WORDS.has(w.toLowerCase()));
@@ -151,49 +165,76 @@ function fromName(qualifier: string, name: string): string {
   return /^euro/i.test(name) ? "EUR" : "USD";
 }
 
+/** True when anything in the text names a currency other than US dollars. */
+export function namesOtherCurrency(text: string): boolean {
+  if ([...text.matchAll(/\b[A-Z]{3}\b/g)].some((m) => m[0] !== "USD" && CODES.has(m[0]))) return true;
+  if (/[^\P{Sc}$]/u.test(text)) return true;
+  if ([...text.matchAll(/([A-Za-z.]+)(\s?)\$/g)].some((m) => m[1]?.toUpperCase() !== "US" && (!m[2] || /[A-Z]/.test(m[1] ?? "")))) {
+    return true;
+  }
+  if (FOREIGN_WORDS.test(text)) return true;
+  return [...text.matchAll(/(\S*)\s+dollars?\b/gi)].some((m) => {
+    const word = (m[1] ?? "").toLowerCase().replace(/[^a-z.$]/g, "");
+    return !DOLLAR_OK.has(word);
+  });
+}
+
 /**
- * Currency written next to a number. A bare $ counts as USD only when nothing else beside the
- * number names a currency. Any marker it cannot read, or two that disagree, give null.
+ * Currency written next to a number: a code, "?" for a marker it cannot read or two that
+ * disagree, or null for none. A bare $ is USD only when nothing in the text names another currency.
  */
 export function currencyAt(text: string, at: NumberAt): string | null {
   const before = text.slice(0, at.start);
   const after = text.slice(at.end);
   const marks: string[] = [];
-  let bare: string | undefined;
+  let bare = false;
 
-  const symbol = /(?:(?<![A-Za-z])([A-Za-z]{1,3})|\b([A-Z]{2,3})\s)?([$£€])\s*$/.exec(before);
+  const symbol = /(?:(?<![A-Za-z])([A-Za-z]{1,3})|\b([A-Za-z]{2,3})\s)?(\p{Sc})\s*$/u.exec(before);
   if (symbol?.[3]) {
-    const letters = symbol[1] ?? symbol[2];
-    if (letters === undefined) bare = SYMBOLS[symbol[3]];
-    else marks.push(symbol[3] === "$" ? (PREFIXES[letters] ?? "?") : "?");
+    const touching = symbol[1];
+    const spaced = symbol[2];
+    const letters = touching ?? (spaced && (code(spaced) || PREFIXES[spaced.toUpperCase()] || /[A-Z]/.test(spaced)) ? spaced : undefined);
+    if (letters === undefined) {
+      if (symbol[3] === "$") bare = true;
+      else marks.push(SYMBOLS[symbol[3]] ?? "?");
+    } else if (symbol[3] === "$") marks.push(PREFIXES[letters.toUpperCase()] ?? code(letters) ?? "?");
+    else marks.push("?");
   } else {
-    const code = /\b([A-Z]{3})\s*$/.exec(before);
-    if (code?.[1]) marks.push(code[1]);
+    const before3 = new RegExp(`\\b([A-Za-z]{3})${GAP}$`).exec(before);
+    const found = code(before3?.[1]);
+    if (found) marks.push(found);
   }
-  const codeAfter = /^\)?\s*([A-Z]{3})\b/.exec(after);
-  if (codeAfter?.[1]) marks.push(codeAfter[1]);
-  const nameAfter = new RegExp(`^\\)?\\s*((?:[A-Za-z.]+\\s+){0,2}?)(${NAME})\\b`).exec(after);
+  const after3 = new RegExp(`^${GAP}(?:in\\s+)?([A-Za-z]{3})\\b`).exec(after);
+  const foundAfter = code(after3?.[1]);
+  if (foundAfter) marks.push(foundAfter);
+  const tag = new RegExp(`^${GAP}([A-Z]{1,3})\\b`).exec(after);
+  if (tag?.[1] && !foundAfter && tag[1] !== "US") marks.push("?");
+  const nameAfter = new RegExp(`^${GAP}(?:in\\s+)?((?:[A-Za-z.]+\\s+){0,2}?)(${NAME})\\b`, "i").exec(after);
   if (nameAfter?.[2]) marks.push(fromName(nameAfter[1] ?? "", nameAfter[2]));
-  const nameBefore = new RegExp(`((?:[A-Za-z.]+\\s+){0,2}?)(${NAME})\\s*\\(\\s*(?:[A-Za-z]{0,3}\\s?[$£€])?\\s*$`, "i").exec(before);
+  const nameBefore = new RegExp(`((?:[A-Za-z.]+\\s+){0,2}?)(${NAME})${GAP}(?:[A-Za-z]{0,3}\\s?\\p{Sc})?\\s*$`, "iu").exec(before);
   if (nameBefore?.[2]) marks.push(fromName(nameBefore[1] ?? "", nameBefore[2]));
 
   const distinct = new Set(marks);
-  if (distinct.size === 0) return bare ?? null;
+  if (distinct.size === 0) return bare ? (namesOtherCurrency(text) ? "?" : "USD") : null;
   const [only] = distinct;
-  return distinct.size === 1 && only !== "?" ? (only ?? null) : null;
+  return distinct.size === 1 && only ? only : "?";
 }
 
 function insideDate(text: string, at: NumberAt): boolean {
   return /\d[-/.]$/.test(text.slice(0, at.start)) || /^[-/.]\d/.test(text.slice(at.end));
 }
 
-/** True when the text states this number in this currency, or as a plain quantity for other units. */
+/**
+ * True when the text states this number in this currency, or as a plain quantity for other units.
+ * Only sees the text it is given: a currency declared in another clause is not known here.
+ */
 export function statesAmount(text: string, value: number, currency: string): boolean {
   const wanted = currency.trim().toUpperCase();
   if (!/^[A-Z][A-Z ]*$/.test(wanted)) return false;
+  const isCode = /^[A-Z]{3}$/.test(wanted);
   return findNumbers(text).some((at) => {
     if (Math.abs(at.value - value) > 1e-9 || insideDate(text, at)) return false;
     const actual = currencyAt(text, at);
-    return /^[A-Z]{3}$/.test(wanted) ? actual === wanted : actual === null;
+    return isCode ? actual === wanted : actual === null && !/\p{Sc}/u.test(text.slice(Math.max(0, at.start - 3), at.start));
   });
 }
