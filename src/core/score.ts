@@ -17,6 +17,8 @@ export type Marks = {
   maxFalseAlarms: number;
   maxLookalikesFlagged: number;
   maxUnneededUnsure: number;
+  /** What the answer key must hold. Without it a run could pass on an empty or thin key. */
+  answerKey: { exact: boolean; conflicts: number; lookalikes: number; ambiguous: number };
 };
 
 export const DEV_MARKS: Marks = {
@@ -24,6 +26,7 @@ export const DEV_MARKS: Marks = {
   maxFalseAlarms: 2,
   maxLookalikesFlagged: 1,
   maxUnneededUnsure: 4,
+  answerKey: { exact: false, conflicts: 14, lookalikes: 5, ambiguous: 2 },
 };
 
 export const HOLDOUT_MARKS: Marks = {
@@ -31,9 +34,11 @@ export const HOLDOUT_MARKS: Marks = {
   maxFalseAlarms: 3,
   maxLookalikesFlagged: 1,
   maxUnneededUnsure: 6,
+  answerKey: { exact: true, conflicts: 24, lookalikes: 8, ambiguous: 4 },
 };
 
-export const HOLDOUT_CONFLICTS = 24;
+/** Stands for a TRIPPED finding that shows no date: a missing date is wrong. */
+export const NO_DATE = "no date";
 
 type Group = {
   decisionId: string;
@@ -49,7 +54,16 @@ export type CaseResult = {
   deadline?: { expected: string; shown: string[]; ok: boolean };
 };
 
-export type TrapRow = { trap: number; cases: number; found: number; missed: number; lookalikesFlagged: number };
+export type TrapRow = {
+  trap: number;
+  cases: number;
+  found: number;
+  missed: number;
+  missedAsUnsure: number;
+  lookalikesFlagged: number;
+  ambiguousFlagged: number;
+  deadlines: { expected: number; correct: number };
+};
 
 export type Score = {
   conflicts: number;
@@ -86,7 +100,7 @@ function groupFindings(findings: Graded[]): Group[] {
       group.label = "TRIPPED";
       group.deadlines.clear();
     }
-    if (f.label === group.label && f.deadline) group.deadlines.add(f.deadline);
+    if (f.label === group.label && group.label === "TRIPPED") group.deadlines.add(f.deadline ?? NO_DATE);
     groups.set(id, group);
   }
   return [...groups.values()];
@@ -124,6 +138,7 @@ export function scoreRun(expected: Expected[], findings: Graded[], rejected: num
   const foundBy = match(tripped, conflictCases);
   const ambiguousCases = indexed.filter(({ c }) => c.kind === "ambiguous");
 
+  const fits = (g: Group, c: Expected) => g.decisionId === c.decisionId && places(c).includes(g.key);
   const at = (g: Group, kinds: Expected["kind"][]) =>
     expected.some((c) => kinds.includes(c.kind) && c.decisionId === g.decisionId && places(c).includes(g.key));
   const touching = (c: Expected, label: Group["label"]) =>
@@ -133,7 +148,7 @@ export function scoreRun(expected: Expected[], findings: Graded[], rejected: num
     if (c.kind === "conflict") {
       const group = foundBy.get(index);
       if (group) {
-        const shown = [...group.deadlines].sort();
+        const shown = [...new Set(tripped.filter((g) => fits(g, c)).flatMap((g) => [...g.deadlines]))].sort();
         const deadline = c.deadline ? { expected: c.deadline, shown, ok: shown.length === 1 && shown[0] === c.deadline } : undefined;
         return { index, case: c, result: "found", ...(deadline ? { deadline } : {}) };
       }
@@ -146,9 +161,9 @@ export function scoreRun(expected: Expected[], findings: Graded[], rejected: num
   const falseAlarmGroups = tripped.filter((g) => !at(g, ["conflict", "ambiguous"]));
   const unneededGroups = groups.filter((g) => g.label === "UNSURE" && !at(g, ["conflict", "ambiguous"]));
   const lookalikeCases = cases.filter((r) => r.case.kind === "lookalike");
-  const lookalikesFlagged = lookalikeCases.filter(
-    (r) => r.result === "flagged" && falseAlarmGroups.some((g) => g.decisionId === r.case.decisionId && places(r.case).includes(g.key)),
-  ).length;
+  const isFlaggedLookalike = (r: CaseResult) =>
+    r.case.kind === "lookalike" && r.result === "flagged" && falseAlarmGroups.some((g) => fits(g, r.case));
+  const lookalikesFlagged = lookalikeCases.filter(isFlaggedLookalike).length;
   const found = cases.filter((r) => r.result === "found").length;
   const withDeadline = cases.filter((r) => r.deadline);
   const deadlines = { expected: withDeadline.length, correct: withDeadline.filter((r) => r.deadline?.ok).length };
@@ -167,12 +182,26 @@ export function scoreRun(expected: Expected[], findings: Graded[], rejected: num
       cases: rows.length,
       found: rows.filter((r) => r.result === "found").length,
       missed: rows.filter((r) => r.case.kind === "conflict" && r.result !== "found").length,
-      lookalikesFlagged: rows.filter((r) => r.case.kind === "lookalike" && r.result === "flagged").length,
+      missedAsUnsure: rows.filter((r) => r.case.kind === "conflict" && r.result === "unsure").length,
+      lookalikesFlagged: rows.filter(isFlaggedLookalike).length,
+      ambiguousFlagged: rows.filter((r) => r.case.kind === "ambiguous" && r.result === "flagged").length,
+      deadlines: { expected: rows.filter((r) => r.deadline).length, correct: rows.filter((r) => r.deadline?.ok).length },
     };
   });
 
   const need = minFoundCount(marks, conflictCases.length);
+  const key = marks.answerKey;
+  const counts = { conflicts: conflictCases.length, lookalikes: lookalikeCases.length, ambiguous: ambiguousCases.length };
+  const keyOk = (["conflicts", "lookalikes", "ambiguous"] as const).every((k) =>
+    key.exact ? counts[k] === key[k] : counts[k] >= key[k],
+  );
   const checks = [
+    {
+      name: "Answer key",
+      value: `${counts.conflicts} conflicts, ${counts.lookalikes} lookalikes, ${counts.ambiguous} ambiguous`,
+      mark: `${key.exact ? "exactly" : "at least"} ${key.conflicts}, ${key.lookalikes}, ${key.ambiguous}`,
+      pass: keyOk && counts.conflicts > 0,
+    },
     { name: "Found", value: `${found} of ${conflictCases.length}`, mark: `at least ${need}`, pass: found >= need },
     { name: "False alarms", value: String(falseAlarmGroups.length), mark: `at most ${marks.maxFalseAlarms}`, pass: falseAlarmGroups.length <= marks.maxFalseAlarms },
     {

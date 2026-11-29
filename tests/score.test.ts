@@ -115,42 +115,104 @@ describe("rows of the score table", () => {
   test("rejected findings are counted and results are given by trap type", () => {
     const s = scoreRun(expected, [hit("d1", "msa", "4.1")], 3, DEV_MARKS);
     expect(s.rejected).toBe(3);
-    expect(s.byTrap).toEqual([
+    expect(s.byTrap.map(({ trap, cases, found, missed, lookalikesFlagged }) => ({ trap, cases, found, missed, lookalikesFlagged }))).toEqual([
       { trap: 1, cases: 1, found: 1, missed: 0, lookalikesFlagged: 0 },
       { trap: 3, cases: 1, found: 0, missed: 1, lookalikesFlagged: 0 },
       { trap: 8, cases: 1, found: 0, missed: 0, lookalikesFlagged: 0 },
       { trap: 9, cases: 1, found: 0, missed: 0, lookalikesFlagged: 0 },
     ]);
   });
+  test("trap rows also give unsure misses, ambiguous flags and deadlines", () => {
+    const s = scoreRun(expected, [hit("d1", "msa", "4.1", "UNSURE"), hit("d1", "sow", "2", "TRIPPED", { deadline: "2026-11-01" }), hit("d2", "msa", "9")], 0, DEV_MARKS);
+    expect(s.byTrap.find((r) => r.trap === 1)?.missedAsUnsure).toBe(1);
+    expect(s.byTrap.find((r) => r.trap === 3)?.deadlines).toEqual({ expected: 1, correct: 1 });
+    expect(s.byTrap.find((r) => r.trap === 9)?.ambiguousFlagged).toBe(1);
+  });
+  test("a trap row counts a flagged lookalike only as the headline does", () => {
+    const shared = [kase("d1", "conflict", "a", "1", { altSections: [{ docId: "b", section: "1" }] }), kase("d1", "lookalike", "b", "1")];
+    const s = scoreRun(shared, [hit("d1", "b", "1")], 0, DEV_MARKS);
+    expect(s.lookalikesFlagged).toBe(0);
+    expect(s.byTrap.find((r) => r.trap === 8)?.lookalikesFlagged).toBe(0);
+  });
+});
+
+describe("deadlines do not depend on finding order", () => {
+  const cases = [kase("d1", "conflict", "a", "1", { altSections: [{ docId: "b", section: "1" }], deadline: "2026-11-01" })];
+  const wrong = hit("d1", "a", "1", "TRIPPED", { deadline: "2026-12-01" });
+  const right = hit("d1", "b", "1", "TRIPPED", { deadline: "2026-11-01" });
+  test.each([
+    ["wrong first", [wrong, right]],
+    ["right first", [right, wrong]],
+  ])("%s: a wrong date at another place of the case is wrong", (_name, findings) => {
+    expect(scoreRun(cases, findings, 0, DEV_MARKS).deadlines.correct).toBe(0);
+  });
+  test.each([
+    ["dated first", [hit("d1", "a", "1", "TRIPPED", { deadline: "2026-11-01" }), hit("d1", "a", "1")]],
+    ["undated first", [hit("d1", "a", "1"), hit("d1", "a", "1", "TRIPPED", { deadline: "2026-11-01" })]],
+  ])("%s: a TRIPPED duplicate with no date is wrong", (_name, findings) => {
+    expect(scoreRun(cases, findings, 0, DEV_MARKS).cases[0]?.deadline?.shown).toEqual(["2026-11-01", "no date"]);
+  });
+  test("TRIPPED then an UNSURE duplicate with another date keeps only the TRIPPED date", () => {
+    const findings = [hit("d1", "a", "1", "TRIPPED", { deadline: "2026-11-01" }), hit("d1", "a", "1", "UNSURE", { deadline: "2026-12-01" })];
+    expect(scoreRun(cases, findings, 0, DEV_MARKS).deadlines.correct).toBe(1);
+  });
 });
 
 describe("pass marks", () => {
   const conflicts = (n: number) => Array.from({ length: n }, (_, i) => kase("d", "conflict", "c", String(i + 1)));
   const lookalikes = (n: number) => Array.from({ length: n }, (_, i) => kase("d", "lookalike", "l", String(i + 1)));
-  const trips = (doc: string, n: number, label: Graded["label"] = "TRIPPED") =>
-    Array.from({ length: n }, (_, i) => hit("d", doc, String(i + 1), label));
+  const ambiguous = (n: number) => Array.from({ length: n }, (_, i) => kase("d", "ambiguous", "m", String(i + 1)));
+  const devKey = [...conflicts(14), ...lookalikes(5), ...ambiguous(2)];
+  const holdoutKey = [...conflicts(24), ...lookalikes(8), ...ambiguous(4)];
+  const trips = (doc: string, n: number, label: Graded["label"] = "TRIPPED", from = 1) =>
+    Array.from({ length: n }, (_, i) => hit("d", doc, String(i + from), label));
 
   test("dev needs 85% found, rounded up", () => {
-    expect(scoreRun(conflicts(14), trips("c", 12), 0, DEV_MARKS).pass).toBe(true);
-    expect(scoreRun(conflicts(14), trips("c", 11), 0, DEV_MARKS).pass).toBe(false);
+    expect(scoreRun(devKey, trips("c", 12), 0, DEV_MARKS).pass).toBe(true);
+    expect(scoreRun(devKey, trips("c", 11), 0, DEV_MARKS).pass).toBe(false);
   });
   test("holdout needs 21 found", () => {
-    expect(scoreRun(conflicts(24), trips("c", 21), 0, HOLDOUT_MARKS).pass).toBe(true);
-    expect(scoreRun(conflicts(24), trips("c", 20), 0, HOLDOUT_MARKS).pass).toBe(false);
+    expect(scoreRun(holdoutKey, trips("c", 21), 0, HOLDOUT_MARKS).pass).toBe(true);
+    expect(scoreRun(holdoutKey, trips("c", 20), 0, HOLDOUT_MARKS).pass).toBe(false);
   });
   test.each([
-    ["false alarms", DEV_MARKS, trips("x", 2), trips("x", 3)],
-    ["false alarms", HOLDOUT_MARKS, trips("x", 3), trips("x", 4)],
-    ["lookalikes", DEV_MARKS, trips("l", 1), trips("l", 2)],
-    ["unneeded unsure", DEV_MARKS, trips("x", 4, "UNSURE"), trips("x", 5, "UNSURE")],
-    ["unneeded unsure", HOLDOUT_MARKS, trips("x", 6, "UNSURE"), trips("x", 7, "UNSURE")],
-  ])("%s: the mark passes and one more fails", (_name, marks, ok, tooMany) => {
-    const cases = [...conflicts(1), ...lookalikes(8)];
-    const all = [hit("d", "c", "1")];
-    expect(scoreRun(cases, [...all, ...ok], 0, { ...marks, minFound: { count: 1 } }).pass).toBe(true);
-    expect(scoreRun(cases, [...all, ...tooMany], 0, { ...marks, minFound: { count: 1 } }).pass).toBe(false);
+    ["false alarms", DEV_MARKS, devKey, trips("x", 2), trips("x", 3)],
+    ["false alarms", HOLDOUT_MARKS, holdoutKey, trips("x", 3), trips("x", 4)],
+    ["lookalikes", DEV_MARKS, devKey, trips("l", 1), trips("l", 2)],
+    ["lookalikes", HOLDOUT_MARKS, holdoutKey, trips("l", 1), trips("l", 2)],
+    ["unneeded unsure", DEV_MARKS, devKey, trips("x", 4, "UNSURE"), trips("x", 5, "UNSURE")],
+    ["unneeded unsure", HOLDOUT_MARKS, holdoutKey, trips("x", 6, "UNSURE"), trips("x", 7, "UNSURE")],
+  ])("%s: the mark passes and one more fails", (_name, marks, key, ok, tooMany) => {
+    const all = trips("c", key.filter((c) => c.kind === "conflict").length);
+    expect(scoreRun(key, [...all, ...ok], 0, marks).pass).toBe(true);
+    expect(scoreRun(key, [...all, ...tooMany], 0, marks).pass).toBe(false);
+  });
+  test("one wrong deadline fails an otherwise passing run", () => {
+    const key = [...devKey.slice(1), kase("d", "conflict", "c", "1", { deadline: "2026-11-01" })];
+    const good = [...trips("c", 14, "TRIPPED", 2), hit("d", "c", "1", "TRIPPED", { deadline: "2026-11-01" })];
+    expect(scoreRun(key, good, 0, DEV_MARKS).pass).toBe(true);
+    const bad = [...trips("c", 14, "TRIPPED", 2), hit("d", "c", "1", "TRIPPED", { deadline: "2026-11-02" })];
+    const s = scoreRun(key, bad, 0, DEV_MARKS);
+    expect(s.checks.find((c) => c.name === "Deadlines")?.pass).toBe(false);
+    expect(s.pass).toBe(false);
+  });
+  test("one unlocated quote fails an otherwise passing run", () => {
+    const s = scoreRun(devKey, [...trips("c", 13), hit("d", "c", "14", "TRIPPED", { quoteOk: false })], 0, DEV_MARKS);
+    expect(s.found).toBe(14);
+    expect(s.pass).toBe(false);
   });
   test("calling everything unsure cannot pass", () => {
-    expect(scoreRun([...conflicts(14), ...lookalikes(5)], [...trips("c", 14, "UNSURE"), ...trips("l", 5, "UNSURE")], 0, DEV_MARKS).pass).toBe(false);
+    expect(scoreRun(devKey, [...trips("c", 14, "UNSURE"), ...trips("l", 5, "UNSURE")], 0, DEV_MARKS).pass).toBe(false);
+  });
+  test.each([
+    ["empty", [], DEV_MARKS],
+    ["lookalikes only", lookalikes(5), DEV_MARKS],
+    ["thin dev key", [...conflicts(13), ...lookalikes(5), ...ambiguous(2)], DEV_MARKS],
+    ["holdout with 30 conflicts", [...conflicts(30), ...lookalikes(8), ...ambiguous(4)], HOLDOUT_MARKS],
+    ["holdout with 7 lookalikes", [...conflicts(24), ...lookalikes(7), ...ambiguous(4)], HOLDOUT_MARKS],
+  ] as const)("an answer key that is %s cannot pass", (_name, key, marks) => {
+    const s = scoreRun([...key], trips("c", 30), 0, marks);
+    expect(s.checks.find((c) => c.name === "Answer key")?.pass).toBe(false);
+    expect(s.pass).toBe(false);
   });
 });

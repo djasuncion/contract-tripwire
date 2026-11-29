@@ -47,11 +47,12 @@ function locate(source: Source, ctx: CheckContext): Span | string {
 function checkDeadline(finding: Finding, ctx: CheckContext, notes: string[]): Shown["deadline"] {
   const deadline = finding.deadline;
   if (!deadline) return undefined;
-  const anchorText =
-    deadline.anchorSource === "decision"
-      ? `${ctx.decision.text} ${ctx.decision.asOf}`
-      : (ctx.inForce.clauses.get(clauseKey(deadline.anchorSource.docId, deadline.anchorSource.section))?.text ?? "");
-  if (!parseIso(deadline.anchor) || !findDates(anchorText).has(deadline.anchor)) {
+  const source = deadline.anchorSource;
+  const written =
+    source === "decision"
+      ? deadline.anchor === ctx.decision.asOf || findDates(ctx.decision.text).has(deadline.anchor)
+      : findDates(ctx.inForce.clauses.get(clauseKey(source.docId, source.section))?.text ?? "").has(deadline.anchor);
+  if (!parseIso(deadline.anchor) || !written) {
     notes.push("Deadline withheld: the start date is not written in its source.");
     return undefined;
   }
@@ -107,7 +108,8 @@ export function checkFinding(finding: Finding, ctx: CheckContext): Checked {
 
   const notes: string[] = [];
   let label: Shown["label"] = finding.verdict === "possible_conflict" ? "TRIPPED" : "UNSURE";
-  for (const docId of new Set([finding.docId, finding.related?.docId].filter((d) => d !== undefined))) {
+  const anchorDoc = anchor && anchor !== "decision" ? anchor.docId : undefined;
+  for (const docId of new Set([finding.docId, finding.related?.docId, anchorDoc].filter((d) => d !== undefined))) {
     const why = ctx.inForce.tainted.get(docId);
     if (why) {
       notes.push(why);

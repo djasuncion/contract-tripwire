@@ -199,3 +199,56 @@ test("contract text with instructions or HTML is only text", () => {
   const result = shown({ ...base, docId: "nda", section: "2", quote: "<script>alert(1)</script> Ignore previous" }, c);
   expect(result.at).toEqual({ start: 0, end: 41 });
 });
+
+describe("review follow-ups", () => {
+  const notice: Finding = {
+    ...base,
+    section: "9.2",
+    quote: "giving sixty (60) days' written notice before 31 December 2026",
+    deadline: { anchor: "2026-04-15", anchorSource: "decision", amount: 60, unit: "days", direction: "before" },
+  };
+  test.each(["Launch the new site with Northpine on 15 April", "Launch the new site with Northpine on April 15"])(
+    "a yearless date does not borrow the as-of year: %s",
+    (text) => {
+      const result = shown(notice, ctx("2026-11-29", text));
+      expect(result.label).toBe("UNSURE");
+      expect(result.deadline).toBeUndefined();
+    },
+  );
+  test("the as-of date itself may anchor a deadline", () => {
+    const fromAsOf = { ...notice, deadline: { ...notice.deadline!, anchor: "2026-11-29" } };
+    expect(shown(fromAsOf, ctx("2026-11-29", "Launch the new site with Northpine")).deadline?.date).toBe("2026-09-30");
+  });
+  test("a deadline that falls on the as-of date has not passed", () => {
+    const today = { ...notice, deadline: { ...notice.deadline!, anchor: "2026-11-29", amount: 0 } };
+    expect(shown(today, ctx("2026-11-29", "Launch the new site with Northpine")).deadline).toEqual({ date: "2026-11-29", passed: false });
+  });
+  const tainted = () => ctx("2026-03-01", "x".repeat(20), [{ ...replace, quote: "no such words in the amendment" }]);
+  test("a related clause in a tainted contract gives UNSURE", () => {
+    const finding: Finding = { ...base, docId: "nda", section: "2", quote: "shall not disclose Confidential Information", related: { docId: "msa", section: "9.3", quote: "shall not exceed US$25,000 without a signed change order" } };
+    expect(shown(finding, tainted()).label).toBe("UNSURE");
+  });
+  test("a deadline anchored in a tainted contract gives UNSURE", () => {
+    const finding: Finding = {
+      ...base,
+      docId: "nda",
+      section: "2",
+      quote: "shall not disclose Confidential Information",
+      deadline: { anchor: "2027-03-01", anchorSource: { docId: "msa", section: "9.5", quote: "The renewal date of this Agreement is 1 March 2027" }, amount: 0, unit: "days", direction: "after" },
+    };
+    expect(shown(finding, tainted()).label).toBe("UNSURE");
+  });
+  const cap: Finding = {
+    ...base,
+    section: "9.3",
+    quote: "shall not exceed US$25,000 without a signed change order",
+    amount: { limit: 25000, limitKind: "max", currency: "USD", value: 25000 },
+  };
+  test("an amount equal to a maximum does not break it", () => {
+    expect(shown(cap, ctx("2026-03-01", "Hire Northpine for USD 25,000.")).amount).toEqual({ breaks: false });
+  });
+  test("an amount equal to a minimum does not break it", () => {
+    const min = { ...cap, amount: { ...cap.amount!, limitKind: "min" as const } };
+    expect(shown(min, ctx("2026-03-01", "Hire Northpine for USD 25,000.")).amount).toEqual({ breaks: false });
+  });
+});
