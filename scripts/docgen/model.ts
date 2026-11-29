@@ -14,5 +14,5 @@ export type DocSource = {
 
 /** The text a section should extract to, in reading order. */
 export function sectionText(section: DocSection): string {
-  return [section.heading, ...section.paragraphs].filter(Boolean).join("\n");
+  return [section.heading, ...section.paragraphs].filter((p) => p && p !== "\f").join("\n");
 }

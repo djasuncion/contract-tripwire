@@ -1,11 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterAll, describe, expect, test } from "vitest";
 import { locateQuote, normalize, toClauses } from "../src/core/quotes.ts";
 import { extractFile } from "../src/extract/extract.ts";
-import { ExtractError, follows, toBlocks } from "../src/extract/sections.ts";
+import { ExtractError, follows, headingOf, toBlocks } from "../src/extract/sections.ts";
 import { sectionText, type DocSource } from "../scripts/docgen/model.ts";
-import { writeDoc } from "../scripts/docgen/write.ts";
+import { writeDoc, writePdf, type PdfLayout } from "../scripts/docgen/write.ts";
 import { scratch } from "./scratch.ts";
 
 const dir = mkdtempSync(join(scratch(), "extract-"));
@@ -13,11 +15,19 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const long = Array.from({ length: 90 }, (_, i) => `Sentence ${i + 1} of the long clause keeps going for a while.`).join(" ");
 
+/** Words that fill one printed line exactly, so the next line looks wrapped. */
+async function fullLine(prefix: string, indent = 18): Promise<string> {
+  const font = await (await PDFDocument.create()).embedFont(StandardFonts.TimesRoman);
+  let line = prefix;
+  while (font.widthOfTextAtSize(`${line} filler`, 11) < 612 - 144 - indent - 2) line = `${line} filler`;
+  return line;
+}
+
 const source = (format: DocSource["format"]): DocSource => ({
   docId: `sample-${format}`,
   format,
   title: "Master Services Agreement",
-  header: "Demo data. Invented companies.",
+  header: "Demo data - invented companies",
   preamble: ["Between Harrow Digital Ltd (the Agency) and Wexley Foods Inc (the Client)."],
   sections: [
     { number: "1", heading: "Definitions", paragraphs: [] },
@@ -30,31 +40,182 @@ const source = (format: DocSource["format"]): DocSource => ({
   ],
 });
 
+async function roundTrip(doc: DocSource, layout: Partial<PdfLayout> = {}) {
+  const path = join(dir, `${doc.docId}.${doc.format}`);
+  writeFileSync(path, doc.format === "pdf" ? await writePdf(doc, layout) : await writeDoc(doc));
+  const blocks = await extractFile(path);
+  return { blocks, clauses: toClauses(blocks) };
+}
+
+function expectSource(doc: DocSource, clauses: { section: string; text: string }[]) {
+  expect(clauses.map((c) => c.section)).toEqual(["0", ...doc.sections.map((s) => s.number)]);
+  for (const section of doc.sections) {
+    expect(clauses.find((c) => c.section === section.number)?.text).toBe(normalize(sectionText(section)));
+  }
+  expect(clauses[0]?.text).toBe(normalize([doc.title, ...doc.preamble].join("\n")));
+}
+
 describe.each(["pdf", "docx"] as const)("%s", (format) => {
   test("text and sections match the source", async () => {
     const doc = source(format);
-    const path = join(dir, `${doc.docId}.${format}`);
-    writeFileSync(path, await writeDoc(doc));
-    const blocks = await extractFile(path);
-    const clauses = toClauses(blocks);
-    expect(clauses.map((c) => c.section)).toEqual(["0", "1", "1.1", "2", "2.1", "2.2", "3", "4"]);
-    for (const section of doc.sections) {
-      const clause = clauses.find((c) => c.section === section.number);
-      expect(clause?.text).toBe(normalize(sectionText(section)));
-    }
-    expect(clauses[0]?.text).toBe(normalize(`${doc.title}\n${doc.preamble.join("\n")}`));
-    expect(clauses.some((c) => c.text.includes("Page 1") || c.text.includes("Demo data."))).toBe(false);
-    if (format === "pdf") {
-      expect(new Set(blocks.map((b) => b.page))).toEqual(new Set([1, 2]));
-    } else expect(blocks.every((b) => b.page === null)).toBe(true);
+    const { blocks, clauses } = await roundTrip(doc);
+    expectSource(doc, clauses);
+    expect(clauses.some((c) => c.text.includes("Page 1") || c.text.includes("Demo data"))).toBe(false);
+    if (format === "pdf") expect(new Set(blocks.map((b) => b.page))).toEqual(new Set([1, 2]));
+    else expect(blocks.every((b) => b.page === null)).toBe(true);
     expect(locateQuote(clauses.find((c) => c.section === "2.2")?.text ?? "", "shall not subcontract any Services").ok).toBe(true);
+  });
+
+  test("a preamble date is not a clause", async () => {
+    const doc: DocSource = {
+      docId: `dated-${format}`,
+      format,
+      title: "Statement of Work",
+      preamble: ["This Agreement is dated", "2 February 2026.", "1 March 2026", "3rd of March 2026 at the latest."],
+      sections: [
+        { number: "1", heading: "Definitions", paragraphs: [] },
+        { number: "1.1", paragraphs: ["Affiliate means any company the Client controls."] },
+        { number: "2", heading: "Term", paragraphs: ["The work runs to 30 June 2026."] },
+      ],
+    };
+    expectSource(doc, (await roundTrip(doc)).clauses);
+  });
+
+  test("a wrapped or broken line that starts with a number stays in its clause", async () => {
+    const doc: DocSource = {
+      docId: `wrapped-${format}`,
+      format,
+      title: "Subcontracting Terms",
+      preamble: [],
+      sections: [
+        { number: "1", heading: "Notice", paragraphs: [] },
+        { number: "1.1", paragraphs: [`${(await fullLine("1.1 The Agency shall give notice not less than")).slice(4)}\n2 subcontractors may be named in each notice.`] },
+        { number: "1.2", paragraphs: ["Notices are in writing."] },
+        { number: "2", heading: "Fees", paragraphs: ["Fees are fixed."] },
+      ],
+    };
+    expectSource(doc, (await roundTrip(doc)).clauses);
   });
 });
 
-test("only PDF and DOCX are read", async () => {
-  const path = join(dir, "notes.txt");
-  writeFileSync(path, "1 Hello");
-  await expect(extractFile(path)).rejects.toThrow(ExtractError);
+describe("PDF layouts from other generators", () => {
+  const body = async (docId: string, hanging = 0): Promise<DocSource> => ({
+    docId,
+    format: "pdf",
+    title: "Services Agreement",
+    preamble: ["Between Harrow Digital Ltd and Wexley Foods Inc."],
+    sections: [
+      { number: "1", heading: "Term", paragraphs: [] },
+      { number: "1.1", paragraphs: [`${(await fullLine("1.1 The Agency shall give notice not less than", 18 + hanging)).slice(4)}\n2 subcontractors may be named in each notice, and so on for a while longer.`] },
+      { number: "1.2", paragraphs: ["The term runs for one year."] },
+      { number: "2", heading: "Fees", paragraphs: [] },
+      { number: "2.1", paragraphs: [`Fees are fixed. ${long}`] },
+      { number: "2.2", paragraphs: ["Invoices are due in 30 days."] },
+    ],
+  });
+  test.each([
+    ["single spacing, no paragraph gap", { leading: 12.5, paragraphGap: 0 }],
+    ["1.5 spacing, no paragraph gap", { leading: 19, paragraphGap: 0 }],
+    ["double spacing, no paragraph gap", { leading: 24, paragraphGap: 0 }],
+    ["hanging indent", { leading: 13, paragraphGap: 0, hangingIndent: 18 }],
+    ["dash page numbers", { footer: "dash" as const }],
+  ])("%s", async (name, layout) => {
+    const doc = await body(`layout-${name.replace(/\W+/g, "-")}`, "hangingIndent" in layout ? layout.hangingIndent : 0);
+    expectSource(doc, (await roundTrip(doc, layout)).clauses);
+  });
+
+  test("clause lines at the tops of pages are not mistaken for running headers", async () => {
+    const doc: DocSource = {
+      docId: "tops",
+      format: "pdf",
+      title: "Notice Terms",
+      preamble: [],
+      sections: [
+        { number: "1", heading: "Notice", paragraphs: ["\f"] },
+        { number: "1.1", paragraphs: ["The cap for Phase 1 is:", "US$25,000.", "\f"] },
+        { number: "1.2", paragraphs: ["The cap for Phase 2 is:", "US$40,000.", "\f"] },
+        { number: "2", heading: "Supply", paragraphs: ["\f"] },
+        { number: "2.1", paragraphs: ["The Supplier shall give 30 days notice.", "\f"] },
+        { number: "2.2", paragraphs: ["The Supplier shall give 90 days notice."] },
+      ],
+    };
+    const fixed = { ...doc, sections: doc.sections.map((s) => ({ ...s, paragraphs: s.paragraphs.filter((p) => p !== "\f") })) };
+    const { clauses } = await roundTrip(doc, { footer: "none" });
+    expectSource(fixed, clauses);
+  });
+
+  test("a new page after a line ending in a quote or 'or' can open a clause", async () => {
+    const doc: DocSource = {
+      docId: "page-turn",
+      format: "pdf",
+      title: "Notice Terms",
+      preamble: [],
+      sections: [
+        { number: "1", paragraphs: ['The first clause defines the notice (the "Notice.")', "\f"] },
+        { number: "2", paragraphs: ["(a) keep records; or", "\f"] },
+        { number: "3", paragraphs: ["Third clause."] },
+      ],
+    };
+    const { clauses } = await roundTrip(doc);
+    expect(clauses.map((c) => c.section)).toEqual(["0", "1", "2", "3"]);
+  });
+
+  test("a one-page PDF drops its page footer", async () => {
+    const doc: DocSource = { docId: "short", format: "pdf", title: "Short Letter", preamble: [], sections: [{ number: "1", paragraphs: ["Only one clause here, and it is short."] }] };
+    for (const footer of ["page-of", "dash"] as const) {
+      const { clauses } = await roundTrip(doc, { footer });
+      expect(clauses.map((c) => [c.section, c.text])).toEqual([
+        ["0", "Short Letter"],
+        ["1", "Only one clause here, and it is short."],
+      ]);
+    }
+  });
+});
+
+describe("Word details", () => {
+  async function docx(children: (Paragraph | Table)[], name: string) {
+    const path = join(dir, `${name}.docx`);
+    writeFileSync(path, new Uint8Array(await Packer.toBuffer(new Document({ sections: [{ children }] }))));
+    return toClauses(await extractFile(path));
+  }
+  const p = (...parts: string[]) => new Paragraph({ children: parts.map((text, i) => new TextRun({ text, ...(i > 0 ? { break: 1 } : {}) })) });
+
+  test("a manual line break keeps the words apart and can open a clause", async () => {
+    const clauses = await docx([p("1 Term", "This Agreement runs for one", "year."), p("2 First clause.", "3 Second clause.")], "breaks");
+    expect(clauses.map((c) => [c.section, c.text])).toEqual([
+      ["1", "Term This Agreement runs for one year."],
+      ["2", "First clause."],
+      ["3", "Second clause."],
+    ]);
+  });
+  test("a non-breaking space after the number counts", async () => {
+    const clauses = await docx([p("1 Term of the agreement."), p("2 Fees are fixed.")], "nbsp");
+    expect(clauses.map((c) => c.section)).toEqual(["1", "2"]);
+  });
+  test("numbers in table cells do not open clauses", async () => {
+    const cell = (text: string) => new TableCell({ children: [new Paragraph(text)] });
+    const row = (...cells: string[]) => new TableRow({ children: cells.map(cell) });
+    const clauses = await docx(
+      [p("1 Rates"), p("1.1 The rates are:"), new Table({ rows: [row("Tier", "Seats"), row("1", "5"), row("2", "10")] }), p("1.2 Rates are fixed.")],
+      "table",
+    );
+    expect(clauses.map((c) => [c.section, c.text])).toEqual([
+      ["1", "Rates"],
+      ["1.1", "The rates are: Tier Seats 1 5 2 10"],
+      ["1.2", "Rates are fixed."],
+    ]);
+  });
+});
+
+test("only PDF and DOCX are read, and a broken file names itself", async () => {
+  const txt = join(dir, "notes.txt");
+  writeFileSync(txt, "1 Hello");
+  await expect(extractFile(txt)).rejects.toThrow(ExtractError);
+  for (const name of ["broken.pdf", "broken.docx"]) {
+    const path = join(dir, name);
+    writeFileSync(path, "not really a document");
+    await expect(extractFile(path)).rejects.toThrow(new RegExp(`${name}: could not be read`));
+  }
 });
 
 describe("sections", () => {
@@ -62,6 +223,7 @@ describe("sections", () => {
     [null, "1", true],
     [null, "1.1", true],
     [null, "7", false],
+    [null, "0", false],
     ["1", "2", true],
     ["1", "1.1", true],
     ["1.1", "1.2", true],
@@ -78,34 +240,36 @@ describe("sections", () => {
   ] as const)("%s then %s: %s", (previous, next, ok) => {
     expect(follows(previous, next)).toBe(ok);
   });
-  test("a wrapped line that starts with a number stays in its clause", () => {
+  test.each(["2 February 2026.", "1 March 2026", "3rd of March", "30 days later", "2 of 3", "12%", "1 - 2", "2 business days", "5 x 3"])(
+    "%s is not a clause heading",
+    (text) => {
+      expect(headingOf(text)).toBeNull();
+    },
+  );
+  test.each([["1 To the extent permitted", "1"], ["2.1 Fees", "2.1"], ["3. Term", "3"], ["4", "4"]])("%s opens clause %s", (text, number) => {
+    expect(headingOf(text)?.number).toBe(number);
+  });
+  test("a line marked as running on stays in its clause", () => {
     const blocks = toBlocks("d", [
-      { text: "1 The notice period is", page: 1 },
-      { text: "30 days from receipt.", page: 1 },
-      { text: "2 Next clause.", page: 1 },
+      { text: "1 The notice period is", page: 1, canHead: true },
+      { text: "2 subcontractors at most.", page: 1, canHead: false },
+      { text: "2 Next clause.", page: 1, canHead: true },
     ]);
     expect(blocks.map((b) => [b.section, b.text])).toEqual([
-      ["1", "The notice period is"],
-      ["1", "30 days from receipt."],
+      ["1", "The notice period is\n2 subcontractors at most."],
       ["2", "Next clause."],
     ]);
   });
-  test("a number on its own line heads the next paragraph", () => {
-    expect(toBlocks("d", [{ text: "1.", page: null }, { text: "Body.", page: null }]).map((b) => b.section)).toEqual(["1"]);
+  test("a number on its own line heads the next line", () => {
+    const blocks = toBlocks("d", [
+      { text: "1.", page: null, canHead: true },
+      { text: "Body.", page: null, canHead: true },
+    ]);
+    expect(blocks.map((b) => [b.section, b.text])).toEqual([["1", "Body."]]);
   });
   test("a document with no text or no numbers fails clearly", () => {
-    expect(() => toBlocks("d", [{ text: "  ", page: 1 }])).toThrow("no usable text");
-    expect(() => toBlocks("d", [{ text: "Just words.", page: 1 }])).toThrow("no section numbers");
+    expect(() => toBlocks("d", [{ text: "  ", page: 1, canHead: true }])).toThrow("no usable text");
+    expect(() => toBlocks("d", [{ text: "Just words.", page: 1, canHead: true }])).toThrow("no section numbers");
+    expect(() => toBlocks("d", [{ text: "2 February 2026.", page: 1, canHead: true }])).toThrow("no section numbers");
   });
-});
-
-test("a one-page PDF drops its page footer", async () => {
-  const doc: DocSource = { docId: "short", format: "pdf", title: "Short Letter", preamble: [], sections: [{ number: "1", paragraphs: ["Only one clause here, and it is short."] }] };
-  const path = join(dir, "short.pdf");
-  writeFileSync(path, await writeDoc(doc));
-  const clauses = toClauses(await extractFile(path));
-  expect(clauses.map((c) => [c.section, c.text])).toEqual([
-    ["0", "Short Letter"],
-    ["1", "Only one clause here, and it is short."],
-  ]);
 });

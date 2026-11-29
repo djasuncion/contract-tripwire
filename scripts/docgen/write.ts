@@ -1,11 +1,14 @@
-import { AlignmentType, Document, Packer, Paragraph, TextRun } from "docx";
+import { AlignmentType, Document, Packer, PageBreak, Paragraph, TextRun } from "docx";
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import type { DocSource } from "./model.ts";
 
 const PAGE = { width: 612, height: 792, margin: 72 };
 const SIZE = 11;
-const LEADING = 14;
-const GAP = 8;
+
+/** Layout knobs, so tests can vary spacing and page furniture the way other generators do. */
+export type PdfLayout = { leading: number; paragraphGap: number; footer: "page-of" | "dash" | "none"; hangingIndent: number };
+
+const DEFAULT_LAYOUT: PdfLayout = { leading: 14, paragraphGap: 8, footer: "page-of", hangingIndent: 0 };
 
 function wrap(text: string, font: PDFFont, width: number): string[] {
   const lines: string[] = [];
@@ -22,7 +25,8 @@ function wrap(text: string, font: PDFFont, width: number): string[] {
 }
 
 /** A text PDF with a running header and "Page n of m" footer on every page. */
-export async function writePdf(doc: DocSource): Promise<Uint8Array> {
+export async function writePdf(doc: DocSource, options: Partial<PdfLayout> = {}): Promise<Uint8Array> {
+  const layout = { ...DEFAULT_LAYOUT, ...options };
   const pdf = await PDFDocument.create();
   pdf.setTitle(doc.title);
   pdf.setCreator("Contract Tripwire demo data");
@@ -37,17 +41,21 @@ export async function writePdf(doc: DocSource): Promise<Uint8Array> {
   pages.push(page);
   let y = PAGE.height - PAGE.margin;
 
+  const newPage = () => {
+    page = pdf.addPage([PAGE.width, PAGE.height]);
+    pages.push(page);
+    y = PAGE.height - PAGE.margin;
+  };
+  // A paragraph of "\f" starts a new page; a "\n" inside a paragraph forces a line break.
   const paragraph = (text: string, font: PDFFont, indent = 0) => {
-    for (const line of wrap(text, font, width - indent)) {
-      if (y < PAGE.margin + LEADING) {
-        page = pdf.addPage([PAGE.width, PAGE.height]);
-        pages.push(page);
-        y = PAGE.height - PAGE.margin;
-      }
-      page.drawText(line, { x: PAGE.margin + indent, y, size: SIZE, font });
-      y -= LEADING;
-    }
-    y -= GAP;
+    if (text === "\f") return newPage();
+    const lines = text.split("\n").flatMap((part) => wrap(part, font, width - indent - layout.hangingIndent));
+    lines.forEach((line, i) => {
+      if (y < PAGE.margin + layout.leading) newPage();
+      page.drawText(line, { x: PAGE.margin + indent + (i > 0 ? layout.hangingIndent : 0), y, size: SIZE, font });
+      y -= layout.leading;
+    });
+    y -= layout.paragraphGap;
   };
 
   paragraph(doc.title, bold);
@@ -63,16 +71,22 @@ export async function writePdf(doc: DocSource): Promise<Uint8Array> {
 
   pages.forEach((p, i) => {
     if (doc.header) p.drawText(doc.header, { x: PAGE.margin, y: PAGE.height - 40, size: 9, font: regular });
-    p.drawText(`Page ${i + 1} of ${pages.length}`, { x: PAGE.width / 2 - 24, y: 36, size: 9, font: regular });
+    const footer = layout.footer === "page-of" ? `Page ${i + 1} of ${pages.length}` : layout.footer === "dash" ? `- ${i + 1} -` : "";
+    if (footer) p.drawText(footer, { x: PAGE.width / 2 - 24, y: 36, size: 9, font: regular });
   });
   return pdf.save({ useObjectStreams: false });
+}
+
+/** Text runs, with a "\n" as a manual line break. */
+function runs(text: string): TextRun[] {
+  return text.split("\n").map((part, i) => new TextRun({ text: part, ...(i > 0 ? { break: 1 } : {}) }));
 }
 
 /** A Word file with typed numbers, not automatic numbering. */
 export async function writeDocx(doc: DocSource): Promise<Uint8Array> {
   const children: Paragraph[] = [
     new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: doc.title, bold: true, size: 28 })] }),
-    ...doc.preamble.map((text) => new Paragraph({ children: [new TextRun(text)] })),
+    ...doc.preamble.map((text) => new Paragraph({ children: runs(text) })),
   ];
   for (const section of doc.sections) {
     const indent = { left: (section.number.split(".").length - 1) * 360 };
@@ -81,7 +95,8 @@ export async function writeDocx(doc: DocSource): Promise<Uint8Array> {
     }
     section.paragraphs.forEach((text, i) => {
       const lead = !section.heading && i === 0 ? `${section.number} ` : "";
-      children.push(new Paragraph({ indent, children: [new TextRun(`${lead}${text}`)] }));
+      if (text === "\f") children.push(new Paragraph({ children: [new PageBreak()] }));
+      else children.push(new Paragraph({ indent, children: runs(`${lead}${text}`) }));
     });
   }
   const built = new Document({
