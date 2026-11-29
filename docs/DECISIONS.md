@@ -13,3 +13,8 @@ One line each, newest last: `YYYY-MM-DD: decision. Why.`
 2026-11-29: Run folders are listed by scripts/run-dirs.ts, outside the pure core. Every entry except .gitkeep counts as a run, and a path that is not a directory fails the score.
 2026-11-29: verify ends with a check that out/ has no path or text naming the holdout. It does not compare contents, because only the score command may read the holdout.
 2026-11-29: Blindness disclosure: while orienting, the builder listed the top level of eval/ in its own worktree (only an empty holdout folder with .gitkeep) and read no holdout file. It did not open the task-outputs folder.
+2026-11-29: A line-end hyphen is stored as an invisible soft hyphen and may match a hyphen or nothing, because the file does not say which one the author meant.
+2026-11-29: A numeric date that could be day-first or month-first counts as unreadable. The wrong guess would prove a wrong deadline.
+2026-11-29: A period is checked with its unit. Weeks count as 7 days and years as 12 months. A bare $ is read as USD. Anything else stays unverified.
+2026-11-29: Deleting or replacing a section covers everything numbered under it. A change to part of a clause is an `add`, so the original wording stays in force next to the amendment. A later replacement of the same section retires the earlier one. If a dropped operation names no known contract, every contract becomes UNSURE.
+2026-11-29: PR 1 review, minor points: import rule widened to all JS and TS extensions, broken links as run folders fail. Not changed: eval/ stays ignored at any depth, because that was asked for.

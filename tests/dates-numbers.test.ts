@@ -1,0 +1,112 @@
+import { describe, expect, test } from "vitest";
+import { deadlineDate, findDates, parseIso, shift } from "../src/core/dates.ts";
+import { findNumbers, findPeriods, statesAmount } from "../src/core/numbers.ts";
+
+describe("shift", () => {
+  test.each([
+    ["2026-01-31", 1, "months", "after", "2026-02-28"],
+    ["2028-01-31", 1, "months", "after", "2028-02-29"],
+    ["2026-03-31", 1, "months", "before", "2026-02-28"],
+    ["2028-02-29", 12, "months", "after", "2029-02-28"],
+    ["2026-01-15", 2, "months", "before", "2025-11-15"],
+    ["2028-03-01", 1, "days", "before", "2028-02-29"],
+    ["2027-03-01", 1, "days", "before", "2027-02-28"],
+    ["2026-12-31", 60, "days", "before", "2026-11-01"],
+    ["2026-12-31", 0, "days", "before", "2026-12-31"],
+  ] as const)("%s %d %s %s is %s", (anchor, amount, unit, direction, expected) => {
+    expect(shift(anchor, amount, unit, direction)).toBe(expected);
+  });
+  test("refuses bad input", () => {
+    expect(shift("2026-02-30", 1, "days", "after")).toBeNull();
+    expect(shift("2026-02-01", 1.5, "days", "after")).toBeNull();
+    expect(parseIso("1 March 2026")).toBeNull();
+  });
+});
+
+test("business days are not calculated", () => {
+  const base = { anchor: "2026-01-01", anchorSource: "decision", amount: 5, direction: "after" } as const;
+  expect(deadlineDate({ ...base, unit: "business_days" })).toBeNull();
+  expect(deadlineDate({ ...base, unit: "days" })).toBe("2026-01-06");
+});
+
+describe("findDates", () => {
+  test.each([
+    "2026-03-05", "March 5, 2026", "March 5 2026", "Mar. 5, 2026", "5 March 2026", "5th of March 2026",
+    "the 5th day of March, 2026", "5-Mar-2026", "March 5th, 2026",
+  ])("reads %s", (text) => {
+    expect([...findDates(`on ${text}.`)]).toEqual(["2026-03-05"]);
+  });
+  test("reads numeric dates only when they are clear", () => {
+    expect([...findDates("03/25/2026 and 25.03.2026")]).toEqual(["2026-03-25"]);
+    expect([...findDates("03/04/2026")]).toEqual([]);
+    expect([...findDates("05/05/2026")]).toEqual(["2026-05-05"]);
+  });
+  test("ignores dates that do not exist", () => {
+    expect([...findDates("February 30, 2026 and 2026-13-01")]).toEqual([]);
+  });
+  test("every month name is read", () => {
+    const names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    expect([...findDates(names.map((n) => `${n} 9, 2026`).join("; "))]).toHaveLength(12);
+  });
+});
+
+describe("findNumbers", () => {
+  test.each([
+    ["5,000", 5000], ["12.5", 12.5], ["40k", 40000], ["1.5 million", 1500000], ["twenty-five", 25], ["sixty", 60],
+    ["one hundred and twenty", 120], ["two thousand five hundred", 2500], ["five hundred thousand", 500000],
+    ["nineteen", 19], ["three million", 3000000],
+  ])("%s", (text, value) => {
+    expect(findNumbers(`about ${text} in all`).map((n) => n.value)).toEqual([value]);
+  });
+  test("separate numbers stay separate", () => {
+    expect(findNumbers("between sixty and ninety").map((n) => n.value)).toEqual([60, 90]);
+    expect(findNumbers("thirty (30)").map((n) => n.value)).toEqual([30, 30]);
+    expect(findNumbers("one two").map((n) => n.value)).toEqual([1, 2]);
+    expect(findNumbers("one hundred and the rest").map((n) => n.value)).toEqual([100]);
+  });
+});
+
+describe("findPeriods", () => {
+  test.each([
+    ["thirty (30) days' notice", { amount: 30, unit: "days" }],
+    ["a 45-day period", { amount: 45, unit: "days" }],
+    ["two weeks", { amount: 14, unit: "days" }],
+    ["one year", { amount: 12, unit: "months" }],
+    ["six months", { amount: 6, unit: "months" }],
+    ["10 business days", { amount: 10, unit: "business_days" }],
+    ["five (5) working days", { amount: 5, unit: "business_days" }],
+    ["ninety calendar days", { amount: 90, unit: "days" }],
+  ])("%s", (text, period) => {
+    expect(new Set(findPeriods(text).map((p) => JSON.stringify(p)))).toEqual(new Set([JSON.stringify(period)]));
+  });
+  test("both ends of a range share the unit", () => {
+    expect(findPeriods("at least 30 but no more than 60 days")).toEqual([
+      { amount: 30, unit: "days" },
+      { amount: 60, unit: "days" },
+    ]);
+  });
+  test("numbers without a unit are not periods", () => {
+    expect(findPeriods("$5,000 payable within a reasonable time, and days later")).toEqual([]);
+  });
+});
+
+describe("statesAmount", () => {
+  test.each([
+    ["not exceed $5,000 in total", 5000, "USD", true],
+    ["not exceed US$5,000", 5000, "USD", true],
+    ["not exceed USD 5,000", 5000, "USD", true],
+    ["five thousand dollars", 5000, "USD", true],
+    ["not exceed £5,000", 5000, "USD", false],
+    ["not exceed €5,000", 5000, "EUR", true],
+    ["5,000 euros", 5000, "EUR", true],
+    ["CAD $5,000", 5000, "CAD", true],
+    ["$5,000 CAD", 5000, "USD", false],
+    ["$5,000", 6000, "USD", false],
+    ["5,000 items", 5000, "USD", false],
+    ["at most 40 hours", 40, "hours", true],
+    ["at most $40", 40, "hours", false],
+    ["CHF 40", 40, "CHF", false],
+  ])("%s has %d %s: %s", (text, value, currency, expected) => {
+    expect(statesAmount(text, value, currency)).toBe(expected);
+  });
+});
