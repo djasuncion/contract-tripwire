@@ -8,11 +8,11 @@
   },
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 4103",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --coverage",
     "build": "next build",
-    "verify": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "verify": "npm run lint && npm run typecheck && npm run test && npm run build && node scripts/check-out.ts",
     "score": "node scripts/score.ts"
   },
   "dependencies": {
@@ -24,6 +24,7 @@
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
     "typescript": "6.0.3",

@@ -6,7 +6,10 @@ export const metadata: Metadata = { title: "Contract Tripwire" };
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <p>Demo data. Invented companies. Not legal advice.</p>
+        {children}
+      </body>
     </html>
   );
 }

@@ -1,16 +1,16 @@
-import { existsSync, readdirSync } from "node:fs";
-import { gateMissingRuns } from "../src/core/run-state.ts";
+import { gateMissingRuns, type RunState } from "../src/core/run-state.ts";
+import { listRunEntries, runDirs } from "./run-dirs.ts";
 
-const sets = [
-  { set: "dev", dir: "data/runs/dev" },
-  { set: "holdout", dir: "eval/runs/holdout" },
-];
-
-const result = gateMissingRuns(
-  sets.map(({ set, dir }) => ({
-    set,
-    runFiles: existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : [],
-  })),
-);
+let failed = false;
+const states: RunState[] = [];
+for (const { set, dir } of runDirs) {
+  try {
+    states.push({ set, runFiles: listRunEntries(dir) });
+  } catch (error) {
+    failed = true;
+    console.error(`${set}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+const result = gateMissingRuns(states);
 console.log(result.lines.join("\n"));
-process.exitCode = result.exitCode;
+process.exitCode = failed ? 1 : result.exitCode;

@@ -40,7 +40,8 @@
   ],
   "exclude": [
     "node_modules",
-    "eval",
+    "**/eval",
+    "**/.worktrees",
     "out"
   ]
 }
