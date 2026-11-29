@@ -339,22 +339,22 @@ describe("review follow-ups", () => {
 
 describe("numbering check after layout", () => {
   const line = (text: string, canHead = false) => ({ text, page: 1, canHead });
-  test("a vetoed line whose number is missing and fits between its neighbours opens the clause", () => {
-    const blocks = toBlocks("d", [line("1 Definitions", true), line("1.1 Services means work."), line("2 Fees", true), line("Fees are fixed.")]);
-    expect(blocks.map((b) => [b.section, b.text])).toEqual([
-      ["1", "Definitions"],
-      ["1.1", "Services means work."],
-      ["2", "Fees\nFees are fixed."],
-    ]);
+  test("a vetoed line whose number opens nowhere fails instead of being forced open", () => {
+    expect(() => toBlocks("d", [line("1 Definitions", true), line("1.1 Services means work."), line("2 Fees", true), line("Fees are fixed.")])).toThrow(
+      /"1.1 Services means work." may open clause 1.1, but runs on from the line before/,
+    );
   });
-  test("a full line that runs into the next clause number is split by the numbering", () => {
-    const blocks = toBlocks("d", [line("1.1 The Agency keeps records of every", true), line("1.2 The Supplier shall not subcontract."), line("2 Fees", true)]);
-    expect(blocks.map((b) => [b.section, b.text])).toEqual([
-      ["1.1", "The Agency keeps records of every"],
-      ["1.2", "The Supplier shall not subcontract."],
-      ["2", "Fees"],
-    ]);
+  test("a full line that runs into the next clause number fails", () => {
+    expect(() => toBlocks("d", [line("1.1 The Agency keeps records of every", true), line("1.2 The Supplier shall not subcontract."), line("2 Fees", true)])).toThrow(
+      /may open clause 1.2/,
+    );
   });
+  test.each(["1.2 of the Master Agreement allows, and then only after notice.", "1.2 without the written consent of the Client.", "1.2 million in any year without approval.", "1.2 (Subcontracting) of the Master Agreement.", "1.2 Cloud without the prior written consent."])(
+    "a wrapped line starting with the next unused number fails: %s",
+    (text) => {
+      expect(() => toBlocks("d", [line("1 Scope", true), line("1.1 The Agency may not do this except as clause", true), line(text), line("2 Fees", true)])).toThrow(/may open clause 1.2/);
+    },
+  );
   test("a vetoed number that is already used elsewhere stays text", () => {
     const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 Give not less than", true), line("2 subcontractors at most."), line("1.2 Written.", true), line("2 Fees", true)]);
     expect(blocks.map((b) => [b.section, b.text])).toEqual([
@@ -375,7 +375,7 @@ describe("numbering check after layout", () => {
   });
   test("a vetoed clause-like line after the last clause fails clearly", () => {
     expect(() => toBlocks("d", [line("1 Notice", true), line("1.1 Give notice of every", true), line("2 Subcontractors are named.")])).toThrow(
-      /"2 Subcontractors are named." may open clause 2, but the numbering around it does not fit/,
+      /"2 Subcontractors are named." may open clause 2, but runs on from the line before/,
     );
   });
   test("two lines that could open the same missing clause fail", () => {
@@ -386,7 +386,7 @@ describe("numbering check after layout", () => {
       line("1.2 The Supplier shall not subcontract."),
       line("2 Fees", true),
     ];
-    expect(() => toBlocks("d", lines)).toThrow(/one of several lines that could open clause 1.2/);
+    expect(() => toBlocks("d", lines)).toThrow(/1.2 Below and keeps records of it, and" may open clause 1.2/);
   });
   test("gapped numbering does not let a wrapped lower-case line open the gap", () => {
     const blocks = toBlocks("d", [line("1 Scope", true), line("1.1 The Agency may use", true), line("2 subcontractors, at any time."), line("3 Fees", true)]);
@@ -478,7 +478,7 @@ describe("no silent loss in narrow margins or broken numbering", () => {
   ])("%s fails clearly instead of misfiling", async (name, texts, error) => {
     await expect(extractFile(await docxLines(`numbering-${name.replace(/\W+/g, "-")}`, texts))).rejects.toThrow(error);
   });
-  test("a wide one-off line on a short page cannot hide the next clause", async () => {
+  test("a wide one-off line on a short page fails instead of guessing the next clause", async () => {
     const path = await rawPdf("wide-line", [
       [
         [740, `Notice ${"Terms ".repeat(16)}`.trim()],
@@ -488,8 +488,7 @@ describe("no silent loss in narrow margins or broken numbering", () => {
         [658, "1.2 Fees are fixed."],
       ],
     ]);
-    const clauses = toClauses(await extractFile(path)).map((c) => c.section);
-    expect(clauses).toEqual(["0", "1", "1.1", "1.2"]);
+    await expect(extractFile(path)).rejects.toThrow(/runs on from the line before/);
   });
 });
 

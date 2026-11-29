@@ -63,7 +63,7 @@ export class ExtractError extends Error {}
 
 type Pass = { blocks: Block[]; opened: { line: number; number: string }[]; vetoed: { line: number; number: string; at: string | null }[] };
 
-function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
+function split(docId: string, lines: TextLine[]): Pass {
   const blocks: Block[] = [];
   const opened: Pass["opened"] = [];
   const vetoed: Pass["vetoed"] = [];
@@ -72,7 +72,7 @@ function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
     const text = line.text.trim();
     if (!text) return;
     const heading = headingOf(text);
-    const allowed = line.canHead || forced.has(index);
+    const allowed = line.canHead;
     // A dotted number opens whatever its case. A plain number needs text that starts like a clause,
     // so a wrapped lower-case line never opens one; the final check fails the file when that misfiles.
     const fits = heading !== null && follows(section, heading.number) && (heading.number.includes(".") || clauseLike(heading.body));
@@ -100,36 +100,21 @@ function clauseLike(body: string): boolean {
 
 /**
  * Splits lines into blocks under their printed clause numbers. Text before the first is section 0.
- * Layout can be wrong, so the numbering is checked after the split, and it never guesses. A line
- * that layout kept from opening a clause opens it after all only when its number never opens
- * anywhere, no other line in the file starts with that number, its text starts like a clause, and
- * it fits exactly between the clause before and the clause after. Lower-case text stays where it
- * is. Any other line that starts like a clause and would fill a gap in the numbering fails the
- * file, as does any dotted number, or any fresh line after the first clause, that never opens.
+ * Layout can be wrong, so the numbering is checked after the split, and it never guesses: a line
+ * that layout kept from opening a clause, whose number opens nowhere, fails the file, as does a
+ * fresh line whose number repeats or skips the numbering. Run-on lines with numbers outside the
+ * sequence stay text.
  */
 export function toBlocks(docId: string, lines: TextLine[]): Block[] {
   const fail = (index: number, why: string): never => {
     throw new ExtractError(`${docId}: "${lines[index]?.text.trim().slice(0, 60)}" ${why}`);
   };
-  const starts = new Map<string, number[]>();
-  lines.forEach((line, index) => {
-    const heading = line.inTable ? null : headingOf(line.text);
-    if (heading) starts.set(heading.number, [...(starts.get(heading.number) ?? []), index]);
-  });
-  const forced = new Set<number>();
-  const tried = new Set<number>();
-  let pass = split(docId, lines, forced);
-  for (;;) {
-    const numbers = new Set(pass.opened.map((o) => o.number));
-    const missing = pass.vetoed.find((v) => !numbers.has(v.number) && !tried.has(v.line));
-    if (!missing) break;
-    tried.add(missing.line);
-    if ((starts.get(missing.number) ?? []).length > 1) fail(missing.line, `is one of several lines that could open clause ${missing.number}`);
-    const next = pass.opened.find((o) => o.line > missing.line);
-    if (!next || !follows(missing.number, next.number)) fail(missing.line, `may open clause ${missing.number}, but the numbering around it does not fit`);
-    forced.add(missing.line);
-    pass = split(docId, lines, forced);
-  }
+  const pass = split(docId, lines);
+  // Layout kept these lines from opening a clause, yet their number opens nowhere: the file
+  // cannot say whether each is a clause or run-on text, so it fails instead of guessing.
+  const opened = new Set(pass.opened.map((o) => o.number));
+  const unsure = pass.vetoed.find((v) => !opened.has(v.number));
+  if (unsure) fail(unsure.line, `may open clause ${unsure.number}, but runs on from the line before`);
   const numbers = new Set(pass.opened.map((o) => o.number));
   const openedAt = new Set(pass.opened.map((o) => o.line));
   lines.forEach((line, index) => {
