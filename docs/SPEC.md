@@ -1,8 +1,8 @@
 # Spec: Contract Tripwire — V1
 
-Status: Draft
+Status: Approved
 
-Do not build until the owner changes the line above to `Status: Approved`.
+Approved by the owner on 2026-11-29.
 
 Date: 2026-11-29. Source: `docs/BRIEF.md`. Choices marked **(owner)** were made by the owner. Everything else is a proposed default that approval accepts. Demand and competitors have not been researched.
 
@@ -268,7 +268,7 @@ Comments only where the logic is not obvious.
 
 ## Owner Setup
 
-1. Approve this spec (change the Status line).
+1. Approve this spec. Done 2026-11-29.
 2. Run the holdout session, spot-check it, and later merge its pull request.
 3. Import the public repo into Vercel Hobby, production branch `main`, no environment variables. Until then, the Vercel criterion is blocked.
 
