@@ -15,7 +15,7 @@ Each task: tests first, `npm run verify` and `npm run score` pass, fresh review,
 ## Pipeline
 - [x] 7. Extract PDF and DOCX. Accept: text and sections match the source.
 - [x] 8. Dev data. Accept: counts and trap types meet the spec; answers checked by code.
-- [ ] 9. Runner and prompts. Accept: fake-process tests and the planted-file smoke test.
+- [x] 9. Runner and prompts. Accept: fake-process tests and the planted-file smoke test.
 - [ ] 10. Pipeline and saved runs. Accept: hashes checked, private paths stripped.
 - [ ] 11. Dev run and tuning. Accept: dev marks met; at most 12 runs, all listed.
 
