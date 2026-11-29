@@ -92,6 +92,63 @@ test("claude gets no API key, other provider or parent-session setting", () => {
   expect(childEnv(env)).toEqual({ PATH: "p", CLAUDE_CODE_OAUTH_TOKEN: "plan", HOME: "h" });
 });
 
+describe("nothing private is saved", () => {
+  const home = String.raw`C:\Users\someone`;
+  const leaky = String.raw`Warning at c:\users\SOMEONE\x {"session_id":"abc-123","email":"person@invented.example","id":"0f8fad5b-d9cb-469f-a165-70867728950e"}`;
+  const attempt = async (stdout: string, stderr = "", code = 0) => {
+    const exec = async () => ({ code, stdout, stderr, timedOut: false });
+    const result = await runClaude(DECISION_SYSTEM, schema, "{}", { command: "x", exec, privatePaths: [home] });
+    return JSON.stringify(result.attempts);
+  };
+  const clean = (saved: string) => {
+    expect(saved.toLowerCase()).not.toContain("someone");
+    expect(saved).not.toContain("abc-123");
+    expect(saved).not.toContain("person@invented.example");
+    expect(saved).not.toContain("0f8fad5b");
+  };
+  test("unreadable stdout is not saved", async () => clean(await attempt(leaky)));
+  test("stderr is scrubbed", async () => clean(await attempt("x", leaky)));
+  test("the error message is scrubbed", async () => clean(await attempt(JSON.stringify({ is_error: true, result: leaky }), "", 1)));
+  test("a path inside nested JSON text and in another case is replaced", () => {
+    const nested = { result: JSON.stringify({ at: `${home}/x` }), other: String.raw`c:\users\someone\y` };
+    expect(JSON.stringify(sanitize(nested, [home])).toLowerCase()).not.toContain("someone");
+  });
+  test("a path cut by the length limit does not survive", async () => {
+    const saved = await attempt("x", `${"a".repeat(3990)}${home}/z`);
+    expect(saved.toLowerCase()).not.toContain("users");
+  });
+});
+
+test("a reply of null is a bad reply, not a crash", async () => {
+  const exec = async () => ({ code: 0, stdout: "null", stderr: "", timedOut: false });
+  const result = await runClaude(DECISION_SYSTEM, schema, "{}", { command: "x", exec });
+  expect(result.output).toBeNull();
+  expect(result.attempts).toHaveLength(2);
+});
+
+test("a temp folder that cannot be removed does not lose the answer", async () => {
+  process.env.FAKE_MODE = "ok";
+  const result = await runClaude(DECISION_SYSTEM, schema, "{}", {
+    command: process.execPath,
+    prefixArgs: [fake],
+    remove: () => {
+      throw new Error("EPERM");
+    },
+  });
+  expect(result.output?.findings).toHaveLength(1);
+});
+
+describe("the timeout bounds a run even when a leftover process holds the pipes", () => {
+  test.each([
+    ["hang-with-child", 500],
+    ["exit-with-child", 20_000],
+  ])("%s", async (mode, timeoutMs) => {
+    const started = Date.now();
+    await run(mode, timeoutMs);
+    expect(Date.now() - started).toBeLessThan(9_000);
+  }, 40_000);
+});
+
 describe("resolveClaude", () => {
   test("uses CLAUDE_BIN when set and plain claude elsewhere", () => {
     expect(resolveClaude({ CLAUDE_BIN: "/opt/claude" }, "win32")).toBe("/opt/claude");

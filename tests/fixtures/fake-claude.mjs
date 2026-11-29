@@ -1,4 +1,6 @@
 // A stand-in for the claude program. FAKE_MODE picks the behaviour; FAKE_LOG collects what it saw.
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 
 const mode = process.env.FAKE_MODE ?? "ok";
@@ -31,6 +33,13 @@ process.stdin.on("end", () => {
       return reply(findings);
     case "error-reply":
       return process.stdout.write(JSON.stringify({ is_error: true, result: "usage limit", api_error: "usage_limit_reached" }));
+    case "hang-with-child":
+    case "exit-with-child": {
+      // A leftover process that keeps this one's output pipes open for 12 seconds.
+      spawn(process.execPath, ["-e", "setTimeout(() => {}, 12000)"], { cwd: tmpdir(), detached: true, stdio: ["ignore", "inherit", "inherit"] }).unref();
+      if (mode === "exit-with-child") return reply(findings);
+      return setTimeout(() => {}, 12_000);
+    }
     case "sleep":
       return setTimeout(() => reply(findings), 10_000);
     default:
