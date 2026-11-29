@@ -1,12 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { scratch } from "./scratch.ts";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { findHoldoutLeaks } from "../scripts/public-output.ts";
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "out-"));
+  dir = mkdtempSync(join(scratch(), "out-"));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });

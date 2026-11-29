@@ -22,7 +22,7 @@ const config = [
   { linterOptions: { noInlineConfig: true } },
   { files: ["**/*.ts", "**/*.tsx"], rules: { "@typescript-eslint/no-explicit-any": "error" } },
   {
-    files: ["src/**/*.ts", "src/**/*.tsx"],
+    files: ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [{ regex: "(^|[\\\\/])eval([\\\\/]|$)", message }] }],
       "no-restricted-syntax": [

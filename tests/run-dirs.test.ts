@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { scratch } from "./scratch.ts";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -8,7 +8,7 @@ import { listRunEntries, repoRoot, runDirs } from "../scripts/run-dirs.ts";
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "run-dirs-"));
+  dir = mkdtempSync(join(scratch(), "run-dirs-"));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
