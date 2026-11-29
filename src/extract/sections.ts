@@ -73,8 +73,9 @@ function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
     if (!text) return;
     const heading = headingOf(text);
     const allowed = line.canHead || forced.has(index);
-    // Only text that starts like a clause can open one, so a wrapped lower-case line never does.
-    const fits = heading !== null && follows(section, heading.number) && clauseLike(heading.body);
+    // A dotted number opens whatever its case. A plain number needs text that starts like a clause,
+    // so a wrapped lower-case line never opens one; the final check fails the file when that misfiles.
+    const fits = heading !== null && follows(section, heading.number) && (heading.number.includes(".") || clauseLike(heading.body));
     const opens = fits && allowed;
     if (heading && fits && !allowed && !line.inTable) vetoed.push({ line: index, number: heading.number, at: section });
     let body = text;
@@ -123,7 +124,6 @@ export function toBlocks(docId: string, lines: TextLine[]): Block[] {
     const missing = pass.vetoed.find((v) => !numbers.has(v.number) && !tried.has(v.line));
     if (!missing) break;
     tried.add(missing.line);
-    if (!clauseLike(headingOf(lines[missing.line]?.text ?? "")?.body ?? "x")) continue;
     if ((starts.get(missing.number) ?? []).length > 1) fail(missing.line, `is one of several lines that could open clause ${missing.number}`);
     const next = pass.opened.find((o) => o.line > missing.line);
     if (!next || !follows(missing.number, next.number)) fail(missing.line, `may open clause ${missing.number}, but the numbering around it does not fit`);
@@ -131,20 +131,31 @@ export function toBlocks(docId: string, lines: TextLine[]): Block[] {
     pass = split(docId, lines, forced);
   }
   const numbers = new Set(pass.opened.map((o) => o.number));
+  const openedAt = new Set(pass.opened.map((o) => o.line));
   lines.forEach((line, index) => {
-    const heading = line.inTable ? null : headingOf(line.text);
-    if (!heading || numbers.has(heading.number)) return;
+    const heading = line.inTable || openedAt.has(index) ? null : headingOf(line.text);
+    if (!heading) return;
     const dotted = heading.number.includes(".");
-    if (!clauseLike(heading.body)) return;
-    // A dotted number, or a line that layout says starts fresh after the first clause, must open
-    // its clause; if it did not, the numbering is broken and the file fails instead of misfiling it.
-    const firstOpened = pass.opened[0]?.line ?? Number.POSITIVE_INFINITY;
-    if (dotted || (line.canHead && index > firstOpened)) fail(index, `starts with ${heading.number}, which does not continue the numbering`);
+    const like = clauseLike(heading.body);
     const before = [...pass.opened].reverse().find((o) => o.line < index)?.number ?? null;
     const after = pass.opened.find((o) => o.line > index)?.number;
-    if (follows(before, heading.number) && (after === undefined || follows(heading.number, after))) {
-      fail(index, `could open clause ${heading.number}, which is missing`);
+    const fitsGap = follows(before, heading.number) && (after === undefined || follows(heading.number, after));
+    if (numbers.has(heading.number)) {
+      // Two fresh lines could both be this clause, such as a numbered list inside a clause.
+      if (line.canHead && like) fail(index, `repeats clause ${heading.number}, which another line already opens`);
+      return;
     }
+    if (line.canHead) {
+      // A fresh line that starts with a number near the current clause must open it.
+      const top = Number((before ?? "0").split(".")[0]);
+      const first = Number(heading.number.split(".")[0]);
+      const near = first > top && first <= top + 5;
+      const nearDotted = first >= top && first <= top + 5;
+      if ((dotted && nearDotted) || (!dotted && like && near) || fitsGap) fail(index, `starts with ${heading.number}, which does not continue the numbering`);
+      return;
+    }
+    // A line that runs on from the one before fails only if it would fill a gap in the numbering.
+    if (fitsGap && (dotted || like)) fail(index, `could open clause ${heading.number}, which is missing`);
   });
   if (pass.blocks.length === 0) throw new ExtractError(`${docId}: no usable text`);
   if (pass.opened.length === 0) throw new ExtractError(`${docId}: no section numbers found`);

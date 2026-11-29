@@ -492,3 +492,56 @@ describe("no silent loss in narrow margins or broken numbering", () => {
     expect(clauses).toEqual(["0", "1", "1.1", "1.2"]);
   });
 });
+
+describe("lower-case clauses, inner lists and wrapped references", () => {
+  const p = (text: string) => new Paragraph({ children: [new TextRun(text)] });
+  async function docxFile(name: string, texts: string[]) {
+    const path = join(dir, `${name}.docx`);
+    writeFileSync(path, new Uint8Array(await Packer.toBuffer(new Document({ sections: [{ children: texts.map(p) }] }))));
+    return path;
+  }
+  test("lower-case numbered sub-items open their clauses", async () => {
+    const path = await docxFile("lower", [
+      "1 Restrictions",
+      "1.1 The Agency shall not, without consent:",
+      "1.1.1 subcontract any part of the Services;",
+      "1.1.2 assign this Agreement; or",
+      "1.1.3 hire any employee of the Client.",
+      "1.2 eBay listings are excluded from the Services.",
+    ]);
+    expect(toClauses(await extractFile(path)).map((c) => [c.section, c.text])).toEqual([
+      ["1", "Restrictions"],
+      ["1.1", "The Agency shall not, without consent:"],
+      ["1.1.1", "subcontract any part of the Services;"],
+      ["1.1.2", "assign this Agreement; or"],
+      ["1.1.3", "hire any employee of the Client."],
+      ["1.2", "eBay listings are excluded from the Services."],
+    ]);
+  });
+  test("a lower-case plain number that fits the gap fails instead of merging", () => {
+    const lines = [
+      { text: "1 Scope", page: 1, canHead: true },
+      { text: "The scope is set.", page: 1, canHead: true },
+      { text: "2 subcontracting is not allowed.", page: 1, canHead: true },
+    ];
+    expect(() => toBlocks("d", lines)).toThrow(/starts with 2/);
+  });
+  test("a numbered list inside a clause that repeats a clause number fails", async () => {
+    const path = await docxFile("inner-list", ["1 Services", "1.1 The Services are:", "1. Design;", "2. Build.", "2 Fees", "2.1 Fixed."]);
+    await expect(extractFile(path)).rejects.toThrow(/repeats clause|starts with/);
+  });
+  test("wrapped references and times stay in their clause", () => {
+    const lines = [
+      { text: "1 Support", page: 1, canHead: true },
+      { text: "1.1 Support runs from nine in the morning until", page: 1, canHead: true },
+      { text: "17.30 GMT, excluding public holidays in England.", page: 1, canHead: false },
+      { text: "1.2 Disputes follow the escalation process set out in clause", page: 1, canHead: true },
+      { text: "12.4 (Notices) of the Master Agreement.", page: 1, canHead: false },
+    ];
+    expect(toBlocks("d", lines).map((b) => b.section)).toEqual(["1", "1.1", "1.2"]);
+  });
+  test("an address line after the last clause stays text", async () => {
+    const path = await docxFile("address", ["1 Notices", "Notices go to the Client at:", "2 Signatures", "Signed for the Client at", "12 Harbour Street, Leeds"]);
+    expect(toClauses(await extractFile(path)).at(-1)?.text).toBe("Signatures Signed for the Client at 12 Harbour Street, Leeds");
+  });
+});
