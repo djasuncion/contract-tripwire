@@ -4,11 +4,11 @@ import { basename, dirname, extname, join } from "node:path";
 import mammoth from "mammoth";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Block } from "../core/types.ts";
-import { ExtractError, headingOf, toBlocks, type TextLine } from "./sections.ts";
+import { ExtractError, toBlocks, type TextLine } from "./sections.ts";
 
 const STANDARD_FONTS = `${join(dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "standard_fonts")}/`;
 
-type Line = { page: number; y: number; x: number; right: number; text: string };
+type Line = { page: number; pageHeight: number; y: number; x: number; right: number; text: string };
 
 const PAGE_NUMBER = /^(?:page\s+)?[-–—\s]*\d{1,4}[-–—\s]*(?:(?:of|\/)\s*\d{1,4})?$/i;
 
@@ -17,46 +17,45 @@ function quantile(values: number[], q: number, fallback: number): number {
   return sorted[Math.floor(sorted.length * q)] ?? fallback;
 }
 
+/** Page furniture can only be removed from this outer band at the top and bottom of a page. */
+export const MARGIN_BAND = 60;
+
 /**
- * Page furniture, judged before any clause logic. Among the first and last 3 lines of each page, a
- * line is furniture when the same text sits at the same height on two or more pages and every
- * number in it is either the same on each page or moves with the page number. A lone page number
- * set apart at the edge of a one-page file is furniture too. A line with clause text after a
- * leading number is never furniture, so page-top clause lines survive.
+ * Page furniture, judged before any clause logic, and removed only with proof of position: a line
+ * whose baseline sits in the outer margin band and that is either a page number or the same text
+ * at the same height on two or more pages, with every number in it constant or moving with the
+ * page. Nothing inside the body area is ever removed. A line outside the band that repeats at a
+ * page edge and stands apart from the body might be a header that cannot be proved, so it fails.
+ * A margin line that appears once is kept as text (a known limit).
  */
-function dropFurniture(pages: Line[][], step: number, height: number): Line[][] {
-  const edge = (lines: Line[], l: Line) => {
-    const i = lines.indexOf(l);
-    return i < 3 ? "top" : i >= lines.length - 3 ? "bottom" : null;
-  };
+function dropFurniture(pages: Line[][], step: number): Line[][] {
+  const inBand = (l: Line) => l.y > l.pageHeight - MARGIN_BAND || l.y < MARGIN_BAND;
+  const shape = (l: Line) => `${Math.round(l.y / 3)}|${l.text.replace(/\d+/g, "#")}`;
   const groups = new Map<string, Line[]>();
-  for (const lines of pages) {
-    for (const l of lines) {
-      const side = edge(lines, l);
-      if (!side) continue;
-      const key = `${side}|${Math.round(l.y / 3)}|${l.text.replace(/\d+/g, "#")}`;
-      groups.set(key, [...(groups.get(key) ?? []), l]);
-    }
-  }
-  const furniture = new Set<Line>();
-  for (const members of groups.values()) {
-    if (new Set(members.map((m) => m.page)).size < 2) continue;
-    if (members.some((m) => (headingOf(m.text)?.body ?? "") !== "")) continue;
+  for (const l of pages.flat()) groups.set(shape(l), [...(groups.get(shape(l)) ?? []), l]);
+  const repeats = (l: Line) => {
+    const members = groups.get(shape(l)) ?? [];
+    if (new Set(members.map((m) => m.page)).size < 2) return false;
     const numbers = members.map((m) => (m.text.match(/\d+/g) ?? []).map(Number));
-    const steady = (numbers[0] ?? []).every((_, k) => {
+    return (numbers[0] ?? []).every((_, k) => {
       const values = numbers.map((n) => n[k] ?? Number.NaN);
-      const offsets = values.map((v, i) => v - (members[i]?.page ?? 0));
+      const offsets = values.map((v, n) => v - (members[n]?.page ?? 0));
       return values.every((v) => v === values[0]) || offsets.every((o) => o === offsets[0]);
     });
-    if (steady) for (const m of members) furniture.add(m);
-  }
-  if (pages.length === 1) {
-    const lines = pages[0] ?? [];
-    for (const [l, neighbour] of [[lines[0], lines[1]], [lines.at(-1), lines.at(-2)]] as const) {
-      if (l && PAGE_NUMBER.test(l.text) && (!neighbour || Math.abs(neighbour.y - l.y) > step + height / 2)) furniture.add(l);
-    }
-  }
-  return pages.map((lines) => lines.filter((l) => !furniture.has(l)));
+  };
+  return pages.map((lines) =>
+    lines.filter((l, n) => {
+      if (inBand(l)) return !(PAGE_NUMBER.test(l.text) || repeats(l));
+      const top = n === 0;
+      const bottom = n === lines.length - 1;
+      if (!(top || bottom) || !repeats(l)) return true;
+      const neighbour = lines[top ? 1 : n - 1];
+      if (neighbour && Math.abs(neighbour.y - l.y) > step * 2) {
+        throw new ExtractError(`page ${l.page}: "${l.text.slice(0, 60)}" looks like a running ${top ? "header" : "footer"} outside the page margin`);
+      }
+      return true;
+    }),
+  );
 }
 
 function endsSentence(text: string): boolean {
@@ -70,13 +69,15 @@ export async function pdfLines(data: Uint8Array): Promise<TextLine[]> {
     const pages: Line[][] = [];
     const heights: number[] = [];
     for (let n = 1; n <= pdf.numPages; n += 1) {
-      const content = await (await pdf.getPage(n)).getTextContent();
+      const page = await pdf.getPage(n);
+      const pageHeight = page.view[3] ?? 792;
+      const content = await page.getTextContent();
       const own: Line[] = [];
       let current: Line | null = null;
       for (const item of content.items) {
         if (!("str" in item)) continue;
         const x = item.transform[4] ?? 0;
-        if (!current) current = { page: n, y: item.transform[5] ?? 0, x, right: x, text: "" };
+        if (!current) current = { page: n, pageHeight, y: item.transform[5] ?? 0, x, right: x, text: "" };
         current.text += item.str;
         if (item.str.trim()) {
           current.x = current.text.trim() === item.str.trim() ? x : Math.min(current.x, x);
@@ -100,7 +101,7 @@ export async function pdfLines(data: Uint8Array): Promise<TextLine[]> {
     const height = quantile(heights, 0.5, 11);
     // The usual step from one line to the next: the smallest gap that is not two items on one line.
     const step = Math.min(...gaps.filter((g) => g >= height * 0.8), height * 2.5);
-    const body = dropFurniture(pages, step, height);
+    const body = dropFurniture(pages, step);
 
     const out: TextLine[] = [];
     let prev: Line | undefined;
@@ -148,14 +149,14 @@ export async function docxLines(data: Uint8Array): Promise<TextLine[]> {
       // After a manual break a number opens a clause only if the text before it ended or was short.
       if (name === "br") {
         const before = out.at(-1)?.text.trim() ?? "";
-        out.push({ text: "", page: null, canHead: tableDepth === 0 && (endsSentence(before) || before.length <= 40) });
+        out.push({ text: "", page: null, inTable: tableDepth > 0, canHead: tableDepth === 0 && (endsSentence(before) || before.length <= 40) });
       }
-      else if (!tag[1] && /^(p|h[1-6]|li|td|th)$/.test(name)) out.push({ text: "", page: null, canHead: tableDepth === 0 });
+      else if (!tag[1] && /^(p|h[1-6]|li|td|th)$/.test(name)) out.push({ text: "", page: null, canHead: tableDepth === 0, inTable: tableDepth > 0 });
       continue;
     }
     const last = out.at(-1);
     if (last) last.text += decode(token);
-    else out.push({ text: decode(token), page: null, canHead: tableDepth === 0 });
+    else out.push({ text: decode(token), page: null, canHead: tableDepth === 0, inTable: tableDepth > 0 });
   }
   return out;
 }

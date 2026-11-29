@@ -369,9 +369,64 @@ describe("numbering check after layout", () => {
     expect(blocks.map((b) => b.section)).toEqual(["1", "1.1", "1.2"]);
     expect(blocks[1]?.text).toBe("give not less than\n2 subcontractors at most.");
   });
-  test("a vetoed number after the last clause fails clearly", () => {
-    expect(() => toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most.")])).toThrow(
-      /cannot tell whether "2 subcontractors at most." opens clause 2/,
+  test("a vetoed lower-case line after the last clause stays text", () => {
+    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most.")]);
+    expect(blocks.map((b) => b.section)).toEqual(["1", "1.1"]);
+  });
+  test("a vetoed clause-like line after the last clause fails clearly", () => {
+    expect(() => toBlocks("d", [line("1 Notice", true), line("1.1 Give notice of every", true), line("2 Subcontractors are named.")])).toThrow(
+      /"2 Subcontractors are named." may open clause 2, but the numbering around it does not fit/,
     );
+  });
+  test("two lines that could open the same missing clause fail", () => {
+    const lines = [
+      line("1 Scope", true),
+      line("1.1 The Supplier does the work described in the clause", true),
+      line("1.2 Below and keeps records of it, and"),
+      line("1.2 The Supplier shall not subcontract."),
+      line("2 Fees", true),
+    ];
+    expect(() => toBlocks("d", lines)).toThrow(/one of several lines that could open clause 1.2/);
+  });
+  test("gapped numbering does not let a wrapped lower-case line open the gap", () => {
+    const blocks = toBlocks("d", [line("1 Scope", true), line("1.1 The Agency may use", true), line("2 subcontractors, at any time."), line("3 Fees", true)]);
+    expect(blocks.map((b) => [b.section, b.text])).toEqual([
+      ["1", "Scope"],
+      ["1.1", "The Agency may use\n2 subcontractors, at any time."],
+      ["3", "Fees"],
+    ]);
+  });
+  test("a clause-like line that would fill a gap fails even when layout allowed nothing", () => {
+    const lines = [line("1 Scope", true), line("1.1 The Agency works.", true), line("2 subcontractors are fine and"), line("1.2 Fees are fixed.", false)];
+    expect(() => toBlocks("d", lines)).toThrow(/1.2 Fees are fixed./);
+  });
+});
+
+describe("text is never lost", () => {
+  const repeatedBody: DocSource = {
+    docId: "repeated-body",
+    format: "pdf",
+    title: "Liability Terms",
+    preamble: [],
+    sections: [
+      { number: "1", paragraphs: ["The liability cap for design work is", "US$25,000.", "(a) subcontract the work; or", "Breach of this clause is a material breach.", "\f"] },
+      { number: "2", paragraphs: ["The liability cap for build work is", "US$25,000.", "(a) subcontract the work; or", "Breach of this clause is a material breach.", "\f"] },
+      { number: "3", paragraphs: ["The liability cap for test work is", "US$25,000.", "(a) subcontract the work; or", "Breach of this clause is a material breach."] },
+    ],
+  };
+  test("lines repeated at the same place on every page stay in their clauses", async () => {
+    const fixed = { ...repeatedBody, sections: repeatedBody.sections.map((s) => ({ ...s, paragraphs: s.paragraphs.filter((p) => p !== "\f") })) };
+    expectSource(fixed, (await roundTrip(repeatedBody, { footer: "none" })).clauses);
+  });
+  test("a long document with no header or footer keeps every word in its clause", async () => {
+    const sections = Array.from({ length: 12 }, (_, i) => [
+      { number: String(i + 1), heading: `Clause ${i + 1} Heading`, paragraphs: [] },
+      { number: `${i + 1}.1`, paragraphs: [`This obligation continues for the full period. ${long.slice(0, 900)}`] },
+      { number: `${i + 1}.2`, paragraphs: ["The Supplier shall keep records for the full period of the Agreement."] },
+    ]).flat();
+    const doc: DocSource = { docId: "long-clean", format: "pdf", title: "Long Agreement", preamble: [], sections };
+    const { blocks, clauses } = await roundTrip(doc, { footer: "none" });
+    expect(new Set(blocks.map((b) => b.page)).size).toBeGreaterThan(3);
+    expectSource(doc, clauses);
   });
 });

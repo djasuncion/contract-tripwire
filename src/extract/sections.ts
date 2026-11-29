@@ -4,7 +4,7 @@ import type { Block } from "../core/types.ts";
  * One printed line (PDF) or paragraph line (DOCX). `canHead` is false when layout shows the line
  * continues the one before it, or when it sits in a table, so a number there never opens a clause.
  */
-export type TextLine = { text: string; page: number | null; canHead: boolean };
+export type TextLine = { text: string; page: number | null; canHead: boolean; inTable?: boolean };
 
 const SPACE = "[ \\t\\u00a0\\u2000-\\u200b\\u202f\\u205f\\u3000]";
 const NUMBERED = new RegExp(`^(\\d{1,3}(?:\\.\\d{1,3}){0,3})\\.?(?:${SPACE}+|$)([\\s\\S]*)$`);
@@ -74,7 +74,7 @@ function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
     const heading = headingOf(text);
     const allowed = line.canHead || forced.has(index);
     const opens = heading !== null && allowed && follows(section, heading.number);
-    if (heading && !allowed && follows(section, heading.number)) vetoed.push({ line: index, number: heading.number, at: section });
+    if (heading && !allowed && !line.inTable && follows(section, heading.number)) vetoed.push({ line: index, number: heading.number, at: section });
     let body = text;
     if (heading && opens) {
       section = heading.number;
@@ -90,30 +90,53 @@ function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
   return { blocks, opened, vetoed };
 }
 
+/** Text after a clause number that reads like the start of a clause, not the middle of a sentence. */
+function clauseLike(body: string): boolean {
+  return body === "" || /^["'“‘(\p{Lu}]/u.test(body);
+}
+
 /**
  * Splits lines into blocks under their printed clause numbers. Text before the first is section 0.
- * Layout can be wrong, so the numbering is checked after the split: a line that layout kept from
- * opening a clause, whose number never opens anywhere and fits between its neighbours, opens it
- * after all. If such a line sits after the last clause, the file is ambiguous and fails.
+ * Layout can be wrong, so the numbering is checked after the split, and it never guesses. A line
+ * that layout kept from opening a clause opens it after all only when its number never opens
+ * anywhere, no other line in the file starts with that number, its text starts like a clause, and
+ * it fits exactly between the clause before and the clause after. Lower-case text stays where it
+ * is. Any other line that starts like a clause and would fill a gap in the numbering fails the file.
  */
 export function toBlocks(docId: string, lines: TextLine[]): Block[] {
+  const fail = (index: number, why: string): never => {
+    throw new ExtractError(`${docId}: "${lines[index]?.text.trim().slice(0, 60)}" ${why}`);
+  };
+  const starts = new Map<string, number[]>();
+  lines.forEach((line, index) => {
+    const heading = line.inTable ? null : headingOf(line.text);
+    if (heading) starts.set(heading.number, [...(starts.get(heading.number) ?? []), index]);
+  });
   const forced = new Set<number>();
+  const tried = new Set<number>();
   let pass = split(docId, lines, forced);
-  for (let round = 0; round < lines.length; round += 1) {
+  for (;;) {
     const numbers = new Set(pass.opened.map((o) => o.number));
-    const missing = pass.vetoed.find((v) => !numbers.has(v.number));
+    const missing = pass.vetoed.find((v) => !numbers.has(v.number) && !tried.has(v.line));
     if (!missing) break;
+    tried.add(missing.line);
+    if (!clauseLike(headingOf(lines[missing.line]?.text ?? "")?.body ?? "x")) continue;
+    if ((starts.get(missing.number) ?? []).length > 1) fail(missing.line, `is one of several lines that could open clause ${missing.number}`);
     const next = pass.opened.find((o) => o.line > missing.line);
-    if (!next) {
-      throw new ExtractError(`${docId}: cannot tell whether "${lines[missing.line]?.text.trim().slice(0, 60)}" opens clause ${missing.number}`);
-    }
-    if (!follows(missing.number, next.number)) {
-      pass = { ...pass, vetoed: pass.vetoed.filter((v) => v !== missing) };
-      continue;
-    }
+    if (!next || !follows(missing.number, next.number)) fail(missing.line, `may open clause ${missing.number}, but the numbering around it does not fit`);
     forced.add(missing.line);
     pass = split(docId, lines, forced);
   }
+  const numbers = new Set(pass.opened.map((o) => o.number));
+  lines.forEach((line, index) => {
+    const heading = line.inTable ? null : headingOf(line.text);
+    if (!heading || numbers.has(heading.number) || !clauseLike(heading.body)) return;
+    const before = [...pass.opened].reverse().find((o) => o.line < index)?.number ?? null;
+    const after = pass.opened.find((o) => o.line > index)?.number;
+    if (follows(before, heading.number) && (after === undefined || follows(heading.number, after))) {
+      fail(index, `could open clause ${heading.number}, which is missing`);
+    }
+  });
   if (pass.blocks.length === 0) throw new ExtractError(`${docId}: no usable text`);
   if (pass.opened.length === 0) throw new ExtractError(`${docId}: no section numbers found`);
   return pass.blocks;
