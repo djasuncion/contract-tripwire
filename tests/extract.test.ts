@@ -27,7 +27,7 @@ const source = (format: DocSource["format"]): DocSource => ({
   docId: `sample-${format}`,
   format,
   title: "Master Services Agreement",
-  header: "Demo data - invented companies",
+  header: "Demo data. Invented companies.",
   preamble: ["Between Harrow Digital Ltd (the Agency) and Wexley Foods Inc (the Client)."],
   sections: [
     { number: "1", heading: "Definitions", paragraphs: [] },
@@ -60,7 +60,7 @@ describe.each(["pdf", "docx"] as const)("%s", (format) => {
     const doc = source(format);
     const { blocks, clauses } = await roundTrip(doc);
     expectSource(doc, clauses);
-    expect(clauses.some((c) => c.text.includes("Page 1") || c.text.includes("Demo data"))).toBe(false);
+    expect(clauses.some((c) => c.text.includes("Page 1") || c.text.includes("Demo data."))).toBe(false);
     if (format === "pdf") expect(new Set(blocks.map((b) => b.page))).toEqual(new Set([1, 2]));
     else expect(blocks.every((b) => b.page === null)).toBe(true);
     expect(locateQuote(clauses.find((c) => c.section === "2.2")?.text ?? "", "shall not subcontract any Services").ok).toBe(true);
@@ -119,6 +119,9 @@ describe("PDF layouts from other generators", () => {
     ["double spacing, no paragraph gap", { leading: 24, paragraphGap: 0 }],
     ["hanging indent", { leading: 13, paragraphGap: 0, hangingIndent: 18 }],
     ["dash page numbers", { footer: "dash" as const }],
+    ["bare page numbers", { footer: "number" as const }],
+    ["bare page numbers, single spacing", { footer: "number" as const, leading: 12.5, paragraphGap: 0 }],
+    ["numbered text footer", { footer: "text" as const }],
   ])("%s", async (name, layout) => {
     const doc = await body(`layout-${name.replace(/\W+/g, "-")}`, "hangingIndent" in layout ? layout.hangingIndent : 0);
     expectSource(doc, (await roundTrip(doc, layout)).clauses);
@@ -271,5 +274,104 @@ describe("sections", () => {
     expect(() => toBlocks("d", [{ text: "  ", page: 1, canHead: true }])).toThrow("no usable text");
     expect(() => toBlocks("d", [{ text: "Just words.", page: 1, canHead: true }])).toThrow("no section numbers");
     expect(() => toBlocks("d", [{ text: "2 February 2026.", page: 1, canHead: true }])).toThrow("no section numbers");
+  });
+});
+
+describe("review follow-ups", () => {
+  const four: DocSource = {
+    docId: "four-pages",
+    format: "pdf",
+    title: "Supply Terms",
+    header: "Demo data. Invented companies.\nSupply Terms - Harrow Digital",
+    preamble: [],
+    sections: [
+      { number: "1", heading: "Supply", paragraphs: [`The Supplier supplies them. ${long}`] },
+      { number: "1.1", paragraphs: [`The Supplier keeps records. ${long}`] },
+      { number: "1.2", paragraphs: [`The Supplier shall not subcontract. ${long}`] },
+      { number: "1.3", paragraphs: ["The Supplier shall report monthly."] },
+    ],
+  };
+  test.each([["number"], ["text"], ["page-of"]] as const)("a two-line header and %s footers on many pages leave no trace", async (footer) => {
+    const { blocks, clauses } = await roundTrip({ ...four, docId: `four-${footer}` }, { footer });
+    expect(new Set(blocks.map((b) => b.page)).size).toBeGreaterThan(3);
+    expectSource(four, clauses);
+  });
+  test("a wide one-off header does not move the margin", async () => {
+    const doc = await (async (): Promise<DocSource> => ({
+      docId: "wide",
+      format: "pdf",
+      title: `Notice ${"Terms ".repeat(20)}`.trim(),
+      preamble: [],
+      sections: [
+        { number: "1", heading: "Notice", paragraphs: [] },
+        { number: "1.1", paragraphs: [`${(await fullLine("1.1 The Agency shall give notice not less than")).slice(4)}\n2 subcontractors at most may be named.`] },
+        { number: "1.2", paragraphs: ["Notices are in writing."] },
+        { number: "2", paragraphs: ["Fees are fixed."] },
+      ],
+    }))();
+    expectSource(doc, (await roundTrip(doc)).clauses);
+  });
+  test.each(["2 Business Continuity", "2 Working Arrangements", "2 May Terminate", "2 Hours of Service", "2 Calendar of Deliverables", "2 Per Diem Rates", "2 Times for Performance", "2 March Madness Rules"])(
+    "%s is a heading",
+    (text) => {
+      expect(headingOf(text)?.number).toBe("2");
+    },
+  );
+  test.each(["2 May 2026", "2 May, 2026", "2 May.", "2 business days", "2 working days", "2 hours", "2 times"])("%s is not a heading", (text) => {
+    expect(headingOf(text)).toBeNull();
+  });
+  test.each(["docx", "pdf"] as const)("capitalised unit words open clauses in %s", async (format) => {
+    const doc: DocSource = {
+      docId: `caps-${format}`,
+      format,
+      title: "Operations Schedule",
+      preamble: [],
+      sections: [
+        { number: "1", heading: "Scope", paragraphs: ["The scope is fixed."] },
+        { number: "2", heading: "Business Continuity", paragraphs: [] },
+        { number: "2.1", paragraphs: ["The Agency keeps a plan."] },
+        { number: "3", heading: "May Terminate", paragraphs: ["Either party may end this."] },
+      ],
+    };
+    expectSource(doc, (await roundTrip(doc)).clauses);
+  });
+});
+
+describe("numbering check after layout", () => {
+  const line = (text: string, canHead = false) => ({ text, page: 1, canHead });
+  test("a vetoed line whose number is missing and fits between its neighbours opens the clause", () => {
+    const blocks = toBlocks("d", [line("1 Definitions", true), line("1.1 Services means work."), line("2 Fees", true), line("Fees are fixed.")]);
+    expect(blocks.map((b) => [b.section, b.text])).toEqual([
+      ["1", "Definitions"],
+      ["1.1", "Services means work."],
+      ["2", "Fees\nFees are fixed."],
+    ]);
+  });
+  test("a full line that runs into the next clause number is split by the numbering", () => {
+    const blocks = toBlocks("d", [line("1.1 The Agency keeps records of every", true), line("1.2 The Supplier shall not subcontract."), line("2 Fees", true)]);
+    expect(blocks.map((b) => [b.section, b.text])).toEqual([
+      ["1.1", "The Agency keeps records of every"],
+      ["1.2", "The Supplier shall not subcontract."],
+      ["2", "Fees"],
+    ]);
+  });
+  test("a vetoed number that is already used elsewhere stays text", () => {
+    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most."), line("1.2 Written.", true), line("2 Fees", true)]);
+    expect(blocks.map((b) => [b.section, b.text])).toEqual([
+      ["1", "Notice"],
+      ["1.1", "give not less than\n2 subcontractors at most."],
+      ["1.2", "Written."],
+      ["2", "Fees"],
+    ]);
+  });
+  test("a vetoed number that would break the sequence after it stays text", () => {
+    const blocks = toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most."), line("1.2 Written.", true)]);
+    expect(blocks.map((b) => b.section)).toEqual(["1", "1.1", "1.2"]);
+    expect(blocks[1]?.text).toBe("give not less than\n2 subcontractors at most.");
+  });
+  test("a vetoed number after the last clause fails clearly", () => {
+    expect(() => toBlocks("d", [line("1 Notice", true), line("1.1 give not less than", true), line("2 subcontractors at most.")])).toThrow(
+      /cannot tell whether "2 subcontractors at most." opens clause 2/,
+    );
   });
 });

@@ -18,30 +18,45 @@ function quantile(values: number[], q: number, fallback: number): number {
 }
 
 /**
- * Page furniture: a line at the very top or bottom of a page, set apart from the body by more than
- * a line step, that is either a page number or a running line. A running line repeats at the same
- * height on two or more pages (digits aside), lies outside every other line on every page, and does
- * not end a sentence. A line that could open a clause is never dropped.
+ * Page furniture, judged before any clause logic. Among the first and last 3 lines of each page, a
+ * line is furniture when the same text sits at the same height on two or more pages and every
+ * number in it is either the same on each page or moves with the page number. A lone page number
+ * set apart at the edge of a one-page file is furniture too. A line with clause text after a
+ * leading number is never furniture, so page-top clause lines survive.
  */
 function dropFurniture(pages: Line[][], step: number, height: number): Line[][] {
-  const shape = (l: Line) => `${Math.round(l.y / 3)}|${l.text.replace(/d+/g, "#")}`;
-  const seen = new Map<string, Set<number>>();
-  const all = pages.flat();
-  for (const l of all) seen.set(shape(l), (seen.get(shape(l)) ?? new Set()).add(l.page));
-  const others = (l: Line) => all.filter((o) => shape(o) !== shape(l));
-  const furniture = (l: Line, neighbour: Line | undefined, top: boolean) => {
-    if (headingOf(l.text) !== null) return false;
-    if (neighbour && Math.abs(neighbour.y - l.y) <= step + height / 2) return false;
-    if (PAGE_NUMBER.test(l.text)) return true;
-    const outside = others(l).every((o) => (top ? o.y < l.y - 1 : o.y > l.y + 1));
-    return (seen.get(shape(l))?.size ?? 0) >= 2 && outside && !endsSentence(l.text);
+  const edge = (lines: Line[], l: Line) => {
+    const i = lines.indexOf(l);
+    return i < 3 ? "top" : i >= lines.length - 3 ? "bottom" : null;
   };
-  return pages.map((lines) => {
-    const kept = [...lines];
-    for (let n = 0; n < 2 && kept.length > 0 && furniture(kept[0] as Line, kept[1], true); n += 1) kept.shift();
-    for (let n = 0; n < 2 && kept.length > 0 && furniture(kept.at(-1) as Line, kept.at(-2), false); n += 1) kept.pop();
-    return kept;
-  });
+  const groups = new Map<string, Line[]>();
+  for (const lines of pages) {
+    for (const l of lines) {
+      const side = edge(lines, l);
+      if (!side) continue;
+      const key = `${side}|${Math.round(l.y / 3)}|${l.text.replace(/\d+/g, "#")}`;
+      groups.set(key, [...(groups.get(key) ?? []), l]);
+    }
+  }
+  const furniture = new Set<Line>();
+  for (const members of groups.values()) {
+    if (new Set(members.map((m) => m.page)).size < 2) continue;
+    if (members.some((m) => (headingOf(m.text)?.body ?? "") !== "")) continue;
+    const numbers = members.map((m) => (m.text.match(/\d+/g) ?? []).map(Number));
+    const steady = (numbers[0] ?? []).every((_, k) => {
+      const values = numbers.map((n) => n[k] ?? Number.NaN);
+      const offsets = values.map((v, i) => v - (members[i]?.page ?? 0));
+      return values.every((v) => v === values[0]) || offsets.every((o) => o === offsets[0]);
+    });
+    if (steady) for (const m of members) furniture.add(m);
+  }
+  if (pages.length === 1) {
+    const lines = pages[0] ?? [];
+    for (const [l, neighbour] of [[lines[0], lines[1]], [lines.at(-1), lines.at(-2)]] as const) {
+      if (l && PAGE_NUMBER.test(l.text) && (!neighbour || Math.abs(neighbour.y - l.y) > step + height / 2)) furniture.add(l);
+    }
+  }
+  return pages.map((lines) => lines.filter((l) => !furniture.has(l)));
 }
 
 function endsSentence(text: string): boolean {
@@ -91,7 +106,8 @@ export async function pdfLines(data: Uint8Array): Promise<TextLine[]> {
     let prev: Line | undefined;
     const all = body.flat();
     const left = Math.min(...all.map((l) => l.x));
-    const right = Math.max(...all.map((l) => l.right));
+    // Most lines, not the widest: a wide one-off header must not move the margin.
+    const right = quantile(all.map((l) => l.right), 0.9, 540);
     const slack = Math.max(6 * height, 0.15 * (right - left));
     for (const lines of body) {
       for (const line of lines) {

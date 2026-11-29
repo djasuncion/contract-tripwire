@@ -8,11 +8,22 @@ export type TextLine = { text: string; page: number | null; canHead: boolean };
 
 const SPACE = "[ \\t\\u00a0\\u2000-\\u200b\\u202f\\u205f\\u3000]";
 const NUMBERED = new RegExp(`^(\\d{1,3}(?:\\.\\d{1,3}){0,3})\\.?(?:${SPACE}+|$)([\\s\\S]*)$`);
-const MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
-/** A number followed by one of these is a date, a quantity or a page count, not a clause. */
+const MONTHS =
+  "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
+/**
+ * A number followed by one of these is a date, a quantity or a page count, not a clause. Units are
+ * lower case and a month counts only as a date, so "2 Business Continuity" or "2 May Terminate"
+ * is still a heading.
+ */
 const NOT_A_CLAUSE = new RegExp(
-  `^(?:(?:${MONTHS})\\b|(?:st|nd|rd|th)\\b|(?:days?|weeks?|months?|years?|hours?|minutes?|business|working|calendar|percent|per|times)\\b|(?:of|and|or|to|x)\\s*\\d|%|[-/–—]\\s*\\d)`,
-  "i",
+  [
+    `^(?:${MONTHS})\\.?(?:,?\\s+\\d{2,4}\\b|[,.;:]|$)`,
+    "^(?:st|nd|rd|th)\\b",
+    "^(?:days?|weeks?|months?|years?|hours?|minutes?|business days?|working days?|calendar days?|percent|per cent|times)\\b",
+    "^(?:of|and|or|to|x)\\s*\\d",
+    "^%",
+    "^[-/–—]\\s*\\d",
+  ].join("|"),
 );
 
 function parts(section: string): number[] {
@@ -50,30 +61,60 @@ export function headingOf(text: string): { number: string; body: string } | null
 
 export class ExtractError extends Error {}
 
-/** Splits lines into blocks under their printed clause numbers. Text before the first is section 0. */
-export function toBlocks(docId: string, lines: TextLine[]): Block[] {
+type Pass = { blocks: Block[]; opened: { line: number; number: string }[]; vetoed: { line: number; number: string; at: string | null }[] };
+
+function split(docId: string, lines: TextLine[], forced: Set<number>): Pass {
   const blocks: Block[] = [];
+  const opened: Pass["opened"] = [];
+  const vetoed: Pass["vetoed"] = [];
   let section: string | null = null;
-  for (const line of lines) {
+  lines.forEach((line, index) => {
     const text = line.text.trim();
-    if (!text) continue;
-    const heading = line.canHead ? headingOf(text) : null;
+    if (!text) return;
+    const heading = headingOf(text);
+    const allowed = line.canHead || forced.has(index);
+    const opens = heading !== null && allowed && follows(section, heading.number);
+    if (heading && !allowed && follows(section, heading.number)) vetoed.push({ line: index, number: heading.number, at: section });
     let body = text;
-    const opens = heading !== null && follows(section, heading.number);
     if (heading && opens) {
       section = heading.number;
+      opened.push({ line: index, number: heading.number });
       body = heading.body;
-      if (!body) continue;
+      if (!body) return;
     }
     const name = section ?? "0";
     const last = blocks.at(-1);
-    if (last && !opens && last.section === name && last.page === line.page) {
-      last.text = `${last.text}\n${body}`;
-    } else {
-      blocks.push({ docId, blockId: `${docId}-${blocks.length + 1}`, section: name, page: line.page, text: body });
+    if (last && !opens && last.section === name && last.page === line.page) last.text = `${last.text}\n${body}`;
+    else blocks.push({ docId, blockId: `${docId}-${blocks.length + 1}`, section: name, page: line.page, text: body });
+  });
+  return { blocks, opened, vetoed };
+}
+
+/**
+ * Splits lines into blocks under their printed clause numbers. Text before the first is section 0.
+ * Layout can be wrong, so the numbering is checked after the split: a line that layout kept from
+ * opening a clause, whose number never opens anywhere and fits between its neighbours, opens it
+ * after all. If such a line sits after the last clause, the file is ambiguous and fails.
+ */
+export function toBlocks(docId: string, lines: TextLine[]): Block[] {
+  const forced = new Set<number>();
+  let pass = split(docId, lines, forced);
+  for (let round = 0; round < lines.length; round += 1) {
+    const numbers = new Set(pass.opened.map((o) => o.number));
+    const missing = pass.vetoed.find((v) => !numbers.has(v.number));
+    if (!missing) break;
+    const next = pass.opened.find((o) => o.line > missing.line);
+    if (!next) {
+      throw new ExtractError(`${docId}: cannot tell whether "${lines[missing.line]?.text.trim().slice(0, 60)}" opens clause ${missing.number}`);
     }
+    if (!follows(missing.number, next.number)) {
+      pass = { ...pass, vetoed: pass.vetoed.filter((v) => v !== missing) };
+      continue;
+    }
+    forced.add(missing.line);
+    pass = split(docId, lines, forced);
   }
-  if (blocks.length === 0) throw new ExtractError(`${docId}: no usable text`);
-  if (section === null) throw new ExtractError(`${docId}: no section numbers found`);
-  return blocks;
+  if (pass.blocks.length === 0) throw new ExtractError(`${docId}: no usable text`);
+  if (pass.opened.length === 0) throw new ExtractError(`${docId}: no section numbers found`);
+  return pass.blocks;
 }
