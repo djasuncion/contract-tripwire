@@ -97,6 +97,9 @@ const JOIN = [
   "(?:but|and)\\s+(?:at\\s+most|at\\s+least|up\\s+to)",
 ].join("|");
 const RANGE = new RegExp(`^${PAREN}\\s*(${JOIN})\\s*(${NUM})[\\s-]*${UNIT}`, "i");
+/** Words that may come right before the low end of a range, so a label number ("Phase 2") cannot. */
+const RANGE_START =
+  /(?:^|[(,;:]|\b(?:within|of|for|from|between|than|least|most|by|after|before|during|over|under|about|is|are|be|until|lasting|takes?|requires?|gives?|giving|on|a|an|the|period|term|notice|window)\s*)\s*$/i;
 const REF_WORD = "clauses?|sections?|schedules?|exhibits?|annex(?:es)?|appendix|appendices|articles?|paragraphs?|items?|parts?";
 const REFERENCE = new RegExp(`\\b(?:${REF_WORD})\\s*$`, "i");
 const IN_REFERENCE = new RegExp(
@@ -136,6 +139,7 @@ export function findPeriods(text: string): Period[] {
     const high = findNumbers(range?.[2] ?? "")[0];
     if (!range?.[1] || !range[3] || !high || high.value < value) return [];
     if (range[1].toLowerCase() === "and" && !/\bbetween\s+$/i.test(before)) return [];
+    if (!RANGE_START.test(before)) return [];
     return toPeriod(value, range[3]);
   });
 }
@@ -146,9 +150,17 @@ const SYMBOLS: Record<string, string> = { $: "USD", "£": "GBP", "€": "EUR" };
 const NAME = "dollars?|pounds?(?:\\s+sterling)?|euros?";
 const QUALIFIERS: Record<string, string> = { "": "", us: "USD", "u.s.": "USD", "united states": "USD", canadian: "CAD", australian: "AUD" };
 const NUMBER_WORDS = new Set([...ONES, ...TENS, "hundred", "thousand", "million"]);
-const FOREIGN_WORDS =
-  /\b(?:pesos?|francs?|yen|rupees?|pounds?|sterling|euros?|yuan|renminbi|rand|kron[aeo]r?|ringgit|baht|dirhams?|riyals?|rials?|shekels?|lira|liras|zloty|forints?|dinars?|rupiah|koruna|reais)\b/i;
+const CURRENCY_NAMES = new Intl.DisplayNames(["en"], { type: "currency" });
+const ENGLISH_WORDS = new Set(["dollar", "gold", "rights", "won", "real", "mark"]);
+const ENGLISH_CODES = new Set(["all", "bam", "bob", "cup", "gel", "mad", "mop", "nad", "pen", "sos", "top", "try"]);
+const FOREIGN_WORDS = new Set(
+  [...CODES]
+    .map((c) => CURRENCY_NAMES.of(c)?.split(/\s+/).pop()?.toLowerCase() ?? "")
+    .filter((w) => /^\p{L}+$/u.test(w) && !ENGLISH_WORDS.has(w)),
+);
 const DOLLAR_OK = new Set(["", "us", "u.s.", "states", "in", "of", "the", "and", "or", "a", "per", "any", "$", ...NUMBER_WORDS]);
+/** Plain "dollars" with no country: USD only if nothing else in the text names a currency. */
+const WEAK_USD = "USD?";
 const GAP = "[\\s)\\]\\[(,:]*";
 
 function code(word: string | undefined): string | null {
@@ -162,17 +174,24 @@ function fromName(qualifier: string, name: string): string {
   if (known === undefined) return "?";
   if (known) return known;
   if (/^pound/i.test(name)) return "GBP";
-  return /^euro/i.test(name) ? "EUR" : "USD";
+  return /^euro/i.test(name) ? "EUR" : WEAK_USD;
 }
 
-/** True when anything in the text names a currency other than US dollars. */
+/**
+ * True when anything in the text names a currency other than US dollars. Currency names come from
+ * the runtime's currency list; "won", "real" and "mark" count only after a capitalized word.
+ */
 export function namesOtherCurrency(text: string): boolean {
   if ([...text.matchAll(/\b[A-Z]{3}\b/g)].some((m) => m[0] !== "USD" && CODES.has(m[0]))) return true;
+  if ([...text.matchAll(/\b[a-z]{3}\b/g)].some((m) => m[0] !== "usd" && !ENGLISH_CODES.has(m[0]) && code(m[0]))) return true;
   if (/[^\P{Sc}$]/u.test(text)) return true;
-  if ([...text.matchAll(/([A-Za-z.]+)(\s?)\$/g)].some((m) => m[1]?.toUpperCase() !== "US" && (!m[2] || /[A-Z]/.test(m[1] ?? "")))) {
+  if ([...text.matchAll(/([A-Za-z.]+)(\s?)\$/g)].some((m) => m[1]?.toUpperCase() !== "US" && (!m[2] || /^[A-Z]{2,3}$/.test(m[1] ?? "")))) {
     return true;
   }
-  if (FOREIGN_WORDS.test(text)) return true;
+  if (/\bcurrenc(?:y|ies)\b|-dollars?\b|\bdollars?\s*(?:of\b|,)/i.test(text)) return true;
+  if (/\b[A-Z][a-z]+\s+(?:won|real|reais|marks?)\b/.test(text)) return true;
+  const words = [...text.matchAll(/\p{L}+/gu)].map((m) => m[0].toLowerCase());
+  if (words.some((w) => [w, w.replace(/s$/, ""), w.replace(/es$/, "")].some((x) => FOREIGN_WORDS.has(x)))) return true;
   return [...text.matchAll(/(\S*)\s+dollars?\b/gi)].some((m) => {
     const word = (m[1] ?? "").toLowerCase().replace(/[^a-z.$]/g, "");
     return !DOLLAR_OK.has(word);
@@ -193,7 +212,7 @@ export function currencyAt(text: string, at: NumberAt): string | null {
   if (symbol?.[3]) {
     const touching = symbol[1];
     const spaced = symbol[2];
-    const letters = touching ?? (spaced && (code(spaced) || PREFIXES[spaced.toUpperCase()] || /[A-Z]/.test(spaced)) ? spaced : undefined);
+    const letters = touching ?? (spaced && (code(spaced) || PREFIXES[spaced.toUpperCase()] || /^[A-Z]{2,3}$/.test(spaced)) ? spaced : undefined);
     if (letters === undefined) {
       if (symbol[3] === "$") bare = true;
       else marks.push(SYMBOLS[symbol[3]] ?? "?");
@@ -214,8 +233,9 @@ export function currencyAt(text: string, at: NumberAt): string | null {
   const nameBefore = new RegExp(`((?:[A-Za-z.]+\\s+){0,2}?)(${NAME})${GAP}(?:[A-Za-z]{0,3}\\s?\\p{Sc})?\\s*$`, "iu").exec(before);
   if (nameBefore?.[2]) marks.push(fromName(nameBefore[1] ?? "", nameBefore[2]));
 
-  const distinct = new Set(marks);
-  if (distinct.size === 0) return bare ? (namesOtherCurrency(text) ? "?" : "USD") : null;
+  const weak = namesOtherCurrency(text) ? "?" : "USD";
+  const distinct = new Set(marks.map((m) => (m === WEAK_USD ? weak : m)));
+  if (distinct.size === 0) return bare ? weak : null;
   const [only] = distinct;
   return distinct.size === 1 && only ? only : "?";
 }
