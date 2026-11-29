@@ -7,8 +7,8 @@ Each task: tests first, `npm run verify` and `npm run score` pass, fresh review,
 - [x] 2. Normalize and locate quotes. Accept: altered, duplicate and wrong-section quotes fail.
 - [x] 3. Clauses in force. Accept: replace, delete, add before and after the effective date.
 - [x] 4. Dates and amounts. Accept: month-end, leap day, business days, written numbers, currencies.
-- [ ] 5. Check findings. Accept: every rule in "Check the AI" has a test.
-- [ ] 6. Score. Accept: every row of the score table has a test, including the CI exit rules.
+- [x] 5. Check findings. Accept: every rule in "Check the AI" has a test.
+- [x] 6. Score. Accept: every row of the score table has a test, including the CI exit rules.
 
 ### Checkpoint: core at 90% line coverage or more; holdout author finished
 

@@ -167,8 +167,11 @@ const DOLLAR_OK = new Set(["", "us", "u.s.", "states", "in", "of", "the", "and",
 const WEAK = "weak";
 const GAP = "[\\s)\\]\\[(,:]*";
 
+/** A currency code. Lowercase words that are also codes ("all", "top") are read as words. */
 function code(word: string | undefined): string | null {
-  const upper = (word ?? "").toUpperCase();
+  const text = word ?? "";
+  if (ENGLISH_CODES.has(text.toLowerCase()) && text !== text.toUpperCase()) return null;
+  const upper = text.toUpperCase();
   return CODES.has(upper) ? upper : null;
 }
 
