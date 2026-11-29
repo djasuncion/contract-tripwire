@@ -148,12 +148,13 @@ function components(groups: Group[], cases: Indexed[]): { groups: Group[]; cases
   return parts;
 }
 
-const MAX_EXHAUSTIVE = 9;
+const MAX_LINKED = 9;
 
 /**
- * Each group matches at most one case. Among the assignments that find the most cases, the one
- * with the most correct deadlines wins; ties go to the first in a fixed order of cases and
- * places, so the result never depends on the order of the findings.
+ * Each group matches at most one case. Assignments are ranked by most cases found, then most
+ * correct deadlines, then most found cases that expect a deadline, so a finding that two cases
+ * could take is judged against the dated one. Tied assignments then give the same Deadlines
+ * result, so neither finding order nor answer-key order can change the score.
  */
 function match(groups: Group[], cases: Indexed[]): Map<number, Group> {
   const sortedGroups = [...groups].sort((a, b) => `${a.decisionId}|${a.key}`.localeCompare(`${b.decisionId}|${b.key}`));
@@ -161,35 +162,23 @@ function match(groups: Group[], cases: Indexed[]): Map<number, Group> {
   for (const part of components(sortedGroups, cases)) {
     const partCases = [...part.cases].sort((a, b) => a.index - b.index);
     const partGroups = sortedGroups.filter((g) => part.groups.includes(g));
-    if (partCases.length > MAX_EXHAUSTIVE) {
-      // Too many to try every assignment: a maximum matching by augmenting paths, in the fixed order.
-      const tryGroup = (g: Group, seen: Set<number>): boolean => {
-        for (const { index, c } of partCases) {
-          if (!fitsCase(g, c) || seen.has(index)) continue;
-          seen.add(index);
-          const current = owner.get(index);
-          if (!current || tryGroup(current, seen)) {
-            owner.set(index, g);
-            return true;
-          }
-        }
-        return false;
-      };
-      for (const g of partGroups) tryGroup(g, new Set());
-      continue;
+    if (partCases.length > MAX_LINKED) {
+      throw new Error(`${partCases.length} cases share places; at most ${MAX_LINKED} can be scored together`);
     }
-    let best: { found: number; dates: number; pick: (Group | null)[] } = { found: -1, dates: -1, pick: [] };
+    let best = { rank: [-1, -1, -1], pick: [] as (Group | null)[] };
     const pick: (Group | null)[] = [];
     const walk = (i: number) => {
       if (i === partCases.length) {
         const used = pick.filter((g): g is Group => g !== null);
         const free = partGroups.filter((g) => !used.includes(g));
-        const found = used.length;
-        const dates = partCases.filter(({ c }, n) => {
+        const dated = partCases.filter(({ c }, n) => pick[n] && c.deadline).length;
+        const correct = partCases.filter(({ c }, n) => {
           const own = pick[n];
           return own && c.deadline && deadlineOk(c, datesFor(c, own, free));
         }).length;
-        if (found > best.found || (found === best.found && dates > best.dates)) best = { found, dates, pick: [...pick] };
+        const rank = [used.length, correct, dated];
+        const better = rank.findIndex((v, k) => v !== best.rank[k]);
+        if (better !== -1 && (rank[better] ?? 0) > (best.rank[better] ?? 0)) best = { rank, pick: [...pick] };
         return;
       }
       const c = partCases[i]?.c;

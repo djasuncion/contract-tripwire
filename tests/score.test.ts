@@ -254,9 +254,31 @@ describe("cases that share a place", () => {
       expect(scoreRun([b], findings, 0, DEV_MARKS).deadlines.correct).toBe(0);
     },
   );
-  test("a large shared group of cases still finds every case it can", () => {
-    const many = Array.from({ length: 12 }, (_, i) => kase("d1", "conflict", "a", String(i), { altSections: [{ docId: "a", section: String(i + 1) }] }));
+  test("more than 9 cases linked by shared places is an error, not a quieter rule", () => {
+    const linked = (n: number) =>
+      Array.from({ length: n }, (_, i) => kase("d1", "conflict", "a", String(i), { altSections: [{ docId: "a", section: String(i + 1) }] }));
     const findings = Array.from({ length: 12 }, (_, i) => hit("d1", "a", String(i + 1)));
-    expect(scoreRun(many, findings, 0, DEV_MARKS).found).toBe(12);
+    expect(scoreRun(linked(9), findings, 0, DEV_MARKS).found).toBe(9);
+    expect(() => scoreRun(linked(10), findings, 0, DEV_MARKS)).toThrow(/share places/);
   });
+  const x = kase("d1", "conflict", "p", "1");
+  const y = kase("d1", "conflict", "y", "1", { altSections: [{ docId: "p", section: "1" }], deadline: "2026-11-01" });
+  test.each([
+    ["X first", [x, y]],
+    ["Y first", [y, x]],
+  ])("a finding two cases could take is judged against the dated one: %s", (_name, key) => {
+    for (const finding of [hit("d1", "p", "1", "TRIPPED", { deadline: "2026-12-01" }), hit("d1", "p", "1")]) {
+      const s = scoreRun(key, [finding], 0, DEV_MARKS);
+      expect(s.found).toBe(1);
+      expect(s.deadlines).toEqual({ expected: 1, correct: 0 });
+    }
+    const right = hit("d1", "p", "1", "TRIPPED", { deadline: "2026-11-01" });
+    expect(scoreRun(key, [right], 0, DEV_MARKS).deadlines).toEqual({ expected: 1, correct: 1 });
+  });
+  test.each(orders(hit("d1", "a", "1", "TRIPPED", { deadline: "2026-11-01" }), hit("d1", "b", "1", "TRIPPED", { deadline: "2026-12-01" })))(
+    "an unmatched wrong date at the main place still fails the case: %s",
+    (_name, findings) => {
+      expect(scoreRun([b], findings, 0, DEV_MARKS).deadlines).toEqual({ expected: 1, correct: 0 });
+    },
+  );
 });
