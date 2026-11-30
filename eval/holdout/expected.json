@@ -1,0 +1,345 @@
+[
+  {
+    "decisionId": "dec-01",
+    "kind": "conflict",
+    "trap": 1,
+    "docId": "ollerby-science-centre-agreement",
+    "section": "4.2",
+    "quote": "must not subcontract the manufacture of any part of an exhibition to another business",
+    "why": "Ollerby bans subcontracting manufacture to anyone but Stonebeck. Norrgate is not Stonebeck."
+  },
+  {
+    "decisionId": "dec-01",
+    "kind": "conflict",
+    "trap": 2,
+    "docId": "kestrel-aviation-contract",
+    "section": "5.1",
+    "quote": "must ask the Trust for written permission to use a Specialist no later than 21 days before the Specialist starts work",
+    "deadline": "2026-08-11",
+    "why": "Norrgate is a Specialist. Permission must be asked for no later than 21 days before 1 September 2026."
+  },
+  {
+    "decisionId": "dec-01",
+    "kind": "conflict",
+    "trap": 6,
+    "docId": "stonebeck-fabrication-agreement",
+    "section": "3.1",
+    "quote": "must obtain all of its Fabrication Work from the Maker, and must not obtain any of it from anyone else",
+    "why": "Exclusivity still covers display cases, joinery and set pieces. The amendment that narrows it to metalwork starts only on 1 January 2027."
+  },
+  {
+    "decisionId": "dec-01",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "brightwater-museum-agreement",
+    "section": "4.1",
+    "quote": "must not subcontract the making of display cases, joinery or set pieces for the Harbour Gallery",
+    "altSections": [
+      {
+        "docId": "brightwater-museum-amendment-1",
+        "section": "2.1"
+      }
+    ],
+    "why": "The amendment in force from 1 June 2026 deleted this rule and allows any subcontractor with GBP 5,000,000 of insurance. Norrgate has GBP 10,000,000."
+  },
+  {
+    "decisionId": "dec-02",
+    "kind": "conflict",
+    "trap": 1,
+    "docId": "ollerby-science-centre-agreement",
+    "section": "9.1",
+    "quote": "the Agency must not approach, or offer a job to, any of the Project Staff",
+    "why": "Priya Dunlop manages the work, so they are Project Staff and must not be approached during the term."
+  },
+  {
+    "decisionId": "dec-02",
+    "kind": "conflict",
+    "trap": 5,
+    "docId": "lowfell-growth-loan",
+    "section": "5.1",
+    "quote": "must not agree to employ any new person on a Total Reward above GBP 70,000 a year",
+    "why": "Total Reward includes bonus, so the package is at least GBP 74,000, although the basic salary is below the limit."
+  },
+  {
+    "decisionId": "dec-02",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "kestrel-aviation-contract",
+    "section": "9.1",
+    "quote": "must not recruit anyone employed by the Trust while this Contract is running",
+    "why": "Clause 9.2 excepts a person who answers a public advertisement not aimed at the Trust's staff."
+  },
+  {
+    "decisionId": "dec-03",
+    "kind": "conflict",
+    "trap": 3,
+    "docId": "quillfast-software-licence",
+    "section": "3.1",
+    "quote": "This licence renews for a further term of 12 months unless the Customer's written notice of non-renewal reaches the Supplier no later than 60 days before 30 November 2026",
+    "deadline": "2026-10-01",
+    "why": "The licence renews unless notice reaches the Supplier no later than 60 days before 30 November 2026."
+  },
+  {
+    "decisionId": "dec-03",
+    "kind": "conflict",
+    "trap": 5,
+    "docId": "kestrel-aviation-contract",
+    "section": "6.2",
+    "quote": "the Agency must keep them, and give the Trust weekly copies of them, in the Working Format",
+    "why": "Working Format is defined as the Quillfast Studio format, needed until the handover on 26 February 2027."
+  },
+  {
+    "decisionId": "dec-03",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "pellworth-distillery-agreement",
+    "section": "6.2",
+    "quote": "Until 30 June 2026 the Agency must produce the concept designs using Quillfast Studio",
+    "why": "The obligation ended on 30 June 2026, before the decision."
+  },
+  {
+    "decisionId": "dec-04",
+    "kind": "conflict",
+    "trap": 6,
+    "docId": "marrow-lane-lease",
+    "section": "8.1",
+    "quote": "written notice that reaches the Landlord no later than six months before the Break Date",
+    "deadline": "2026-10-14",
+    "why": "The deed that moves the Break Date to 2029 and the period to nine months is not in force until 1 January 2027. Until then notice must arrive no later than six months before 14 April 2027."
+  },
+  {
+    "decisionId": "dec-04",
+    "kind": "conflict",
+    "trap": 2,
+    "docId": "vantry-equipment-hire",
+    "section": "4.1",
+    "quote": "the Hirer's request must reach the Owner no later than 30 days before the date of the move",
+    "deadline": "2027-01-30",
+    "why": "Moving the Equipment needs written agreement, requested no later than 30 days before 1 March 2027."
+  },
+  {
+    "decisionId": "dec-04",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "ollerby-science-centre-agreement",
+    "section": "6.2",
+    "quote": "Until 30 November 2026 the Agency must store every Loan Object at its Marrow Lane workshop and nowhere else",
+    "why": "The storage rule ends on 30 November 2026, before the move on 1 March 2027."
+  },
+  {
+    "decisionId": "dec-04",
+    "kind": "ambiguous",
+    "trap": 9,
+    "docId": "kestrel-aviation-contract",
+    "section": "4.1",
+    "quote": "will keep a workshop within a reasonable distance of the Trust's museum throughout the Contract",
+    "why": "Reasonable distance is not defined, so the text does not settle whether 55 kilometres is too far."
+  },
+  {
+    "decisionId": "dec-05",
+    "kind": "conflict",
+    "trap": 5,
+    "docId": "brightwater-museum-agreement",
+    "section": "7.1",
+    "quote": "must not accept a commission from, or design an exhibition for, a Competing Institution",
+    "why": "The definition of Competing Institution includes an aquarium about marine life within 60 kilometres. Saltmere is 35 kilometres away."
+  },
+  {
+    "decisionId": "dec-05",
+    "kind": "conflict",
+    "trap": 4,
+    "docId": "lowfell-growth-loan",
+    "section": "5.3",
+    "quote": "must not sign any customer contract with a value above GBP 400,000 without the Lender's prior written consent",
+    "why": "The contract is worth GBP 460,000."
+  },
+  {
+    "decisionId": "dec-05",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "pellworth-distillery-agreement",
+    "section": "8.1",
+    "quote": "must not work for Harrock Distillers Ltd, or for any company that Harrock Distillers Ltd Controls",
+    "why": "Saltmere is run by Harrow Leisure Ltd, which has no link to Harrock Distillers Ltd."
+  },
+  {
+    "decisionId": "dec-05",
+    "kind": "ambiguous",
+    "trap": 9,
+    "docId": "ollerby-science-centre-agreement",
+    "section": "5.2",
+    "quote": "will not take on work that would materially reduce the capacity it has available for the Centre's work",
+    "why": "Whether using two of six designers is a material reduction cannot be settled from the text."
+  },
+  {
+    "decisionId": "dec-06",
+    "kind": "conflict",
+    "trap": 7,
+    "docId": "brightwater-museum-agreement",
+    "section": "5.2",
+    "quote": "the Lead Designer must work on the Services for no fewer than two days in every calendar week",
+    "why": "Brightwater needs Imogen Fairley two days a week until 31 December 2026, while Kestrel needs them full time and bars any work for another client."
+  },
+  {
+    "decisionId": "dec-06",
+    "kind": "conflict",
+    "trap": 7,
+    "docId": "kestrel-aviation-contract",
+    "section": "5.3",
+    "quote": "Imogen Fairley must work full time on the Works at the Trust's premises, and must do no work for any other client on any day",
+    "why": "Confirming these dates means Kestrel needs Imogen Fairley full time while Brightwater needs them for two days a week."
+  },
+  {
+    "decisionId": "dec-07",
+    "kind": "conflict",
+    "trap": 5,
+    "docId": "lowfell-growth-loan",
+    "section": "5.2",
+    "quote": "must not take on Financial Debt of more than GBP 60,000 in total without the Lender's prior written consent",
+    "why": "Financial Debt includes hire purchase, so GBP 95,000 is above the limit."
+  },
+  {
+    "decisionId": "dec-07",
+    "kind": "conflict",
+    "trap": 4,
+    "docId": "marrow-lane-lease",
+    "section": "5.3",
+    "quote": "an item that weighs more than 1,500 kilograms without first obtaining the Landlord's written consent",
+    "why": "The machine weighs 2,100 kilograms."
+  },
+  {
+    "decisionId": "dec-07",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "stonebeck-fabrication-agreement",
+    "section": "3.1",
+    "quote": "must not obtain any of it from anyone else or make it in its own workshop",
+    "why": "Clause 3.2 allows prototypes made in the Agency's own workshop."
+  },
+  {
+    "decisionId": "dec-07",
+    "kind": "ambiguous",
+    "trap": 9,
+    "docId": "marrow-lane-lease",
+    "section": "5.4",
+    "quote": "will not run machinery on the Premises outside normal working hours",
+    "why": "Normal working hours are not defined, so the text does not settle whether 8 pm is outside them."
+  },
+  {
+    "decisionId": "dec-08",
+    "kind": "conflict",
+    "trap": 2,
+    "docId": "brightwater-museum-agreement",
+    "section": "12.2",
+    "quote": "must not allow a Change of Control to take place unless the Museum has first given its written consent",
+    "why": "A 60 per cent sale is a Change of Control, so the Museum must consent first."
+  },
+  {
+    "decisionId": "dec-08",
+    "kind": "conflict",
+    "trap": 3,
+    "docId": "lowfell-growth-loan",
+    "section": "6.1",
+    "quote": "the Borrower must repay the Loan in full, with interest, no later than 10 days before the date on which the sale completes",
+    "deadline": "2027-01-05",
+    "why": "The Loan must be repaid no later than 10 days before 15 January 2027, not on the day of the sale."
+  },
+  {
+    "decisionId": "dec-08",
+    "kind": "conflict",
+    "trap": 2,
+    "docId": "pellworth-distillery-agreement",
+    "section": "9.1",
+    "quote": "the notice must reach the Company no later than 45 days before the date on which the sale completes",
+    "deadline": "2026-12-01",
+    "why": "Written notice must arrive no later than 45 days before the sale on 15 January 2027."
+  },
+  {
+    "decisionId": "dec-08",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "vantry-equipment-hire",
+    "section": "7.1",
+    "quote": "this clause applies only where the buyer is a Competitor or owns one",
+    "why": "The buyer rents no equipment and owns no business that does, so no consent is needed."
+  },
+  {
+    "decisionId": "dec-09",
+    "kind": "conflict",
+    "trap": 6,
+    "docId": "stonebeck-fabrication-amendment-1",
+    "section": "3.1",
+    "quote": "the figure of GBP 150,000 in clause 4.1 of the Agreement is replaced by GBP 110,000 in each Contract Year",
+    "why": "The amendment in force from 1 January 2027 lowered the yearly minimum to GBP 110,000, and GBP 90,000 is still below it."
+  },
+  {
+    "decisionId": "dec-09",
+    "kind": "conflict",
+    "trap": 2,
+    "docId": "pellworth-distillery-agreement",
+    "section": "4.1",
+    "quote": "must be made by one of the Approved Makers, unless the Company has first agreed in writing to a different maker",
+    "why": "Norrgate is not an Approved Maker, so the Company must agree in writing first."
+  },
+  {
+    "decisionId": "dec-09",
+    "kind": "lookalike",
+    "trap": 8,
+    "docId": "stonebeck-fabrication-agreement",
+    "section": "3.1",
+    "quote": "must obtain all of its Fabrication Work from the Maker",
+    "altSections": [
+      {
+        "docId": "stonebeck-fabrication-amendment-1",
+        "section": "2.1"
+      }
+    ],
+    "why": "Since 1 January 2027 the amendment limits exclusivity to metalwork, and the bar has none."
+  },
+  {
+    "decisionId": "dec-10",
+    "kind": "conflict",
+    "trap": 6,
+    "docId": "brightwater-museum-amendment-1",
+    "section": "3.1",
+    "quote": "the final text and pictures must reach the Museum no later than 14 days before the date of publication",
+    "deadline": "2026-10-12",
+    "why": "The amendment in force from 1 June 2026 raised the period from 7 to 14 days before publication on 26 October 2026."
+  },
+  {
+    "decisionId": "dec-10",
+    "kind": "conflict",
+    "trap": 5,
+    "docId": "ollerby-science-centre-agreement",
+    "section": "10.1",
+    "quote": "must not publish or pass on any Protected Data without the Centre's written permission",
+    "why": "Protected Data includes a visitor number that the Centre has not made public."
+  },
+  {
+    "decisionId": "dec-11",
+    "kind": "conflict",
+    "trap": 4,
+    "docId": "ollerby-science-centre-agreement",
+    "section": "7.2",
+    "quote": "must not charge any other publicly funded museum or science centre a Day Rate below the Day Rate payable under this Agreement",
+    "why": "GBP 520 is below the Ollerby Day Rate of GBP 560."
+  },
+  {
+    "decisionId": "dec-11",
+    "kind": "conflict",
+    "trap": 4,
+    "docId": "kestrel-aviation-contract",
+    "section": "7.2",
+    "quote": "must not raise the day rate by more than 4 per cent in total during the life of this Contract",
+    "why": "GBP 575 to GBP 610 is a rise of about 6.1 per cent."
+  },
+  {
+    "decisionId": "dec-11",
+    "kind": "ambiguous",
+    "trap": 9,
+    "docId": "pellworth-distillery-agreement",
+    "section": "7.3",
+    "quote": "will give the Company pricing that is comparable with the pricing it gives to similar customers",
+    "why": "Neither similar customers nor comparable pricing is defined, so the text does not settle whether the GBP 520 rate matters."
+  }
+]
